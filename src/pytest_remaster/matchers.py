@@ -110,10 +110,11 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
 
     def _close(self, actual: Any, golden: Any, tolerance: tuple[float, float]) -> bool:
         if _is_number(actual) and _is_number(golden):
-            if math.isnan(actual) or math.isnan(golden):
-                return self._nan_equal and math.isnan(actual) and math.isnan(golden)
             atol, rtol = tolerance
-            return math.isclose(actual, golden, rel_tol=rtol, abs_tol=atol)
+            # isclose is never true with a NaN, so NaN is only looked at on a miss.
+            if math.isclose(actual, golden, rel_tol=rtol, abs_tol=atol):
+                return True
+            return self._nan_equal and math.isnan(actual) and math.isnan(golden)
         return bool(actual == golden)
 
     def _compare(
