@@ -168,10 +168,21 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
             failures.append(f"{path}: length {len(actual)} != golden {len(golden)}")
             return
         tolerance = self._tolerance_for(key)
+        atol, rtol = tolerance
+        # Equal values and close floats skip the generic _close: same
+        # answer, far less work per row of a long series.
         mismatches = [
             i
             for i, (a, g) in enumerate(zip(actual, golden, strict=True))
-            if not self._close(a, g, tolerance)
+            if not (
+                a == g
+                or (
+                    isinstance(a, float)
+                    and isinstance(g, float)
+                    and math.isclose(a, g, rel_tol=rtol, abs_tol=atol)
+                )
+            )
+            and not self._close(a, g, tolerance)
         ]
         for i in mismatches[: self._report_limit]:
             self._compare_scalar(
