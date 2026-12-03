@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,11 @@ def _is_leaf_directory(path: Path) -> bool:
     return all(f.is_file() for f in path.iterdir())
 
 
+def _case_id(path: Path, root: Path) -> str:
+    """Return the id of *path*, relative to *root* (os.path is faster than Path)."""
+    return os.path.relpath(path, root)
+
+
 def discover_test_cases(
     base_dir: str | Path, *, is_case: Callable[[Path], bool] = _is_leaf_directory
 ) -> list[ParameterSet]:
@@ -70,9 +76,7 @@ def _discover_test_cases_recursive(
         if not entry.is_dir():
             continue
         if is_case(entry):
-            result.append(
-                pytest.param(CaseData(input=entry), id=str(entry.relative_to(root)))
-            )
+            result.append(pytest.param(CaseData(input=entry), id=_case_id(entry, root)))
         else:
             result.extend(_discover_test_cases_recursive(entry, root, is_case))
     return result
@@ -88,6 +92,6 @@ def discover_test_files(
     """
     base_dir = Path(base_dir)
     return [
-        pytest.param(CaseData(input=p), id=str(p.relative_to(base_dir)))
+        pytest.param(CaseData(input=p), id=_case_id(p, base_dir))
         for p in sorted(base_dir.rglob(pattern))
     ]
