@@ -8,9 +8,17 @@ from collections.abc import Callable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
 
+# Answer by type: the numbers.Real ABC check is slow, and _is_number runs
+# twice per compared value.
+_NUMBER_TYPES: dict[type, bool] = {}
+
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, numbers.Real) and not isinstance(value, bool)
+    cls = type(value)
+    if (known := _NUMBER_TYPES.get(cls)) is None:
+        known = issubclass(cls, numbers.Real) and not issubclass(cls, bool)
+        _NUMBER_TYPES[cls] = known
+    return known
 
 
 def _is_sequence(value: Any) -> bool:

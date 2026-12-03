@@ -8,6 +8,7 @@ final integration test with the golden_master fixture.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import pytest
 
@@ -107,6 +108,14 @@ def test_bool_not_treated_as_number() -> None:
     matcher = tolerance_matcher(default=10.0)
     with pytest.raises(AssertionError, match="golden=False actual=True"):
         matcher({"on": True}, {"on": False})
+
+
+def test_other_real_numbers_use_tolerance() -> None:
+    # Fraction is a numbers.Real without being a float or an int.
+    matcher = tolerance_matcher(default=0.5)
+    assert matcher({"apples": Fraction(41, 4)}, {"apples": 10.0}) is True
+    with pytest.raises(AssertionError, match="apples: golden=10 actual=11"):
+        matcher({"apples": Fraction(11)}, {"apples": 10.0})
 
 
 def test_per_key_relative_tolerance() -> None:
