@@ -80,6 +80,8 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
             for key, spec in (tolerances or {}).items()
         }
         self._default = (default, rel)
+        # Resolved tolerance by key: fnmatch patterns are tried once per key.
+        self._resolved: dict[str, tuple[float, float]] = {}
         self._report_limit = report_limit
         self._nan_equal = nan_equal
         self._total_limit = total_limit
@@ -99,6 +101,12 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
         """Return the (atol, rtol) pair for *key*."""
         if key is None:
             return self._default
+        if (resolved := self._resolved.get(key)) is None:
+            resolved = self._resolved[key] = self._resolve(key)
+        return resolved
+
+    def _resolve(self, key: str) -> tuple[float, float]:
+        """Look *key* up: exact match, then patterns, then the default."""
         if key in self._tolerances:
             return self._tolerances[key]
         for pattern, tolerance in self._tolerances.items():
