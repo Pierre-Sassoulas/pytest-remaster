@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 
 def _normalize_whitespace(text: str) -> str:
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").splitlines()
-    return "\n".join(line.rstrip() for line in lines).rstrip()
+    # splitlines already ends a line at \r\n and \r.
+    return "\n".join([line.rstrip() for line in text.splitlines()]).rstrip()
 
 
 whitespace_normalizer = _normalize_whitespace
