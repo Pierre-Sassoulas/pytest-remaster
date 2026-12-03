@@ -42,7 +42,9 @@ class CaseData:
 
 def _is_leaf_directory(path: Path) -> bool:
     """Default predicate: a directory containing only files (no subdirs)."""
-    return all(f.is_file() for f in path.iterdir())
+    # scandir knows each entry's type without a stat per file.
+    with os.scandir(path) as entries:
+        return all(entry.is_file() for entry in entries)
 
 
 def _case_id(path: Path, root: Path) -> str:
