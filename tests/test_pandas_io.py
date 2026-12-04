@@ -21,6 +21,25 @@ def test_serializer_writes_csv_at_fixed_precision() -> None:
     assert "1234.5678" not in text
 
 
+def test_serializer_writes_what_to_csv_writes() -> None:
+    # Existing goldens must stay byte-identical: every float corner case,
+    # columns that are not numpy floats, and a repeated column name.
+    df = pd.DataFrame(
+        [
+            [math.nan, 1.5, 3, "a,b", 0.25],
+            [math.inf, -0.0, 4, 'say "hi"', None],
+            [-math.inf, 1e-300, 5, None, 1234567.0],
+        ],
+        columns=["apple", "banana", "cherries", "note", "apple"],
+    )
+    df["kiwi"] = pd.array([0.5, None, 2.0], dtype="Float64")
+    df.index = [0.1, 0.25, 1e9]
+    for float_format in ("%.6g", "%.3f"):
+        assert dataframe_serializer(float_format)(df) == df.to_csv(
+            float_format=float_format
+        )
+
+
 def test_round_trip_yields_column_mapping() -> None:
     df = pd.DataFrame({"w_bess_kw": [1.25, 2.0], "hz": [50.0, 50.001]})
     columns = dataframe_deserializer()(dataframe_serializer()(df))

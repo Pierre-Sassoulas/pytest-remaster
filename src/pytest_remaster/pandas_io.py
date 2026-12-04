@@ -13,8 +13,10 @@ import io
 import json
 import operator
 from collections.abc import Callable, Hashable
+from math import isnan
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from pytest_remaster.golden_master import Output, json_serializer
@@ -41,9 +43,28 @@ def dataframe_serializer(float_format: str = "%.6g") -> Callable[[pd.DataFrame],
     """
 
     def _serialize(df: pd.DataFrame) -> str:
-        return df.to_csv(float_format=float_format)
+        return _with_formatted_floats(df, float_format).to_csv(
+            float_format=float_format
+        )
 
     return _serialize
+
+
+def _with_formatted_floats(df: pd.DataFrame, float_format: str) -> pd.DataFrame:
+    """Return *df* with its numpy float columns formatted as to_csv writes them.
+
+    to_csv formats a float column value by value through its own
+    machinery; a list comprehension writes the same text twice as fast.
+    A missing value is an empty cell, as with to_csv.
+    """
+    formatted = df.copy(deep=False)
+    for position, dtype in enumerate(df.dtypes):
+        if isinstance(dtype, np.dtype) and dtype.kind == "f":
+            values = df.iloc[:, position].tolist()
+            formatted.isetitem(
+                position, ["" if isnan(x) else float_format % x for x in values]
+            )
+    return formatted
 
 
 def dataframe_deserializer(
@@ -65,7 +86,10 @@ def dataframe_deserializer(
     """
 
     def _deserialize(text: str) -> dict[Hashable, list[Any]]:
-        return pd.read_csv(io.StringIO(text), index_col=index_col).to_dict("list")
+        frame = pd.read_csv(io.StringIO(text), index_col=index_col)
+        # Series.tolist builds the same Python values as to_dict("list"),
+        # in C instead of one value at a time.
+        return {name: values.tolist() for name, values in frame.items()}
 
     return _deserialize
 

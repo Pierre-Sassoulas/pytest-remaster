@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 
 def _normalize_whitespace(text: str) -> str:
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").splitlines()
-    return "\n".join(line.rstrip() for line in lines).rstrip()
+    # splitlines already ends a line at \r\n and \r.
+    return "\n".join([line.rstrip() for line in text.splitlines()]).rstrip()
 
 
 whitespace_normalizer = _normalize_whitespace
@@ -138,6 +138,19 @@ def _show_dynamic(text: str, placeholders: Mapping[str, str] | None) -> str:
     for marker, value in _placeholder_pairs(placeholders):
         text = text.replace(marker, value)
     return text
+
+
+def _matching_stored(
+    matcher: Callable[[Any, Any], bool],
+    deserializer: Callable[[str], Any],
+    actual_str: str,
+) -> Callable[[Any, Any], bool]:
+    """Return *matcher* comparing the stored actual, parsed only if it runs."""
+
+    def _match(_actual: Any, expected: Any) -> bool:
+        return matcher(deserializer(actual_str), expected)
+
+    return _match
 
 
 def _build_override_chain(base: str | Path, **dimensions: str) -> list[Path]:
@@ -411,8 +424,8 @@ class GoldenMaster:
             actual, expected_path, serializer
         )
         if roundtrip:
-            assert deserializer is not None  # guaranteed by roundtrip validation
-            actual_value = deserializer(actual_str)
+            assert matcher is not None and deserializer is not None  # validated
+            matcher = _matching_stored(matcher, deserializer, actual_str)
         self._check_resolved(
             actual_value,
             _hide_dynamic(actual_str, placeholders),
