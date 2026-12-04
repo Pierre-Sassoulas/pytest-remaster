@@ -167,6 +167,14 @@ def test_nan_equal_false_rejects_nan_pairs() -> None:
         matcher(nan, nan)
 
 
+def test_nan_equal_false_rejects_the_same_nan_in_a_series() -> None:
+    # The very same NaN object on both sides, as a list compares it equal.
+    apples = [1.0, math.nan]
+    matcher = tolerance_matcher(nan_equal=False)
+    with pytest.raises(AssertionError, match=r"value\[1\]: golden=nan actual=nan"):
+        matcher(apples, apples)
+
+
 def test_all_failures_reported_together() -> None:
     matcher = tolerance_matcher({"hz": 1e-3, "*_kw": 0.5})
     with pytest.raises(AssertionError) as excinfo:

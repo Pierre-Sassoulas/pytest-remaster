@@ -173,6 +173,10 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
         if len(actual) != len(golden):
             failures.append(f"{path}: length {len(actual)} != golden {len(golden)}")
             return
+        # A whole unchanged column is compared in C. List equality takes the
+        # same NaN object as equal, which only nan_equal allows.
+        if self._nan_equal and actual == golden:
+            return
         tolerance = self._tolerance_for(key)
         atol, rtol = tolerance
         # Equal values and close floats skip the generic _close: same
