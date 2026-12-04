@@ -86,7 +86,10 @@ def dataframe_deserializer(
     """
 
     def _deserialize(text: str) -> dict[Hashable, list[Any]]:
-        return pd.read_csv(io.StringIO(text), index_col=index_col).to_dict("list")
+        frame = pd.read_csv(io.StringIO(text), index_col=index_col)
+        # Series.tolist builds the same Python values as to_dict("list"),
+        # in C instead of one value at a time.
+        return {name: values.tolist() for name, values in frame.items()}
 
     return _deserialize
 
