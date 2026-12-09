@@ -8,9 +8,23 @@ from collections.abc import Callable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from typing import Any, NamedTuple
 
+# Answer by type: the numbers.Real ABC check is slow, and _is_number runs
+# twice per compared value.
+_NUMBER_TYPES: dict[type, bool] = {}
+
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, numbers.Real) and not isinstance(value, bool)
+    cls = type(value)
+    if (known := _NUMBER_TYPES.get(cls)) is None:
+        known = issubclass(cls, numbers.Real) and not issubclass(cls, bool)
+        _NUMBER_TYPES[cls] = known
+    return known
+
+
+def _short(value: Any) -> str:
+    """Return *value* at 6 significant digits, for a failure message."""
+    # Before Python 3.12, Fraction and other numbers.Real reject "g".
+    return f"{value if isinstance(value, (int, float)) else float(value):.6g}"
 
 
 def _is_sequence(value: Any) -> bool:
@@ -66,6 +80,8 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
             for key, spec in (tolerances or {}).items()
         }
         self._default = (default, rel)
+        # Resolved tolerance by key: fnmatch patterns are tried once per key.
+        self._resolved: dict[str, tuple[float, float]] = {}
         self._report_limit = report_limit
         self._nan_equal = nan_equal
         self._total_limit = total_limit
@@ -85,6 +101,12 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
         """Return the (atol, rtol) pair for *key*."""
         if key is None:
             return self._default
+        if (resolved := self._resolved.get(key)) is None:
+            resolved = self._resolved[key] = self._resolve(key)
+        return resolved
+
+    def _resolve(self, key: str) -> tuple[float, float]:
+        """Look *key* up: exact match, then patterns, then the default."""
         if key in self._tolerances:
             return self._tolerances[key]
         for pattern, tolerance in self._tolerances.items():
@@ -94,10 +116,11 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
 
     def _close(self, actual: Any, golden: Any, tolerance: tuple[float, float]) -> bool:
         if _is_number(actual) and _is_number(golden):
-            if math.isnan(actual) or math.isnan(golden):
-                return self._nan_equal and math.isnan(actual) and math.isnan(golden)
             atol, rtol = tolerance
-            return math.isclose(actual, golden, rel_tol=rtol, abs_tol=atol)
+            # isclose is never true with a NaN, so NaN is only looked at on a miss.
+            if math.isclose(actual, golden, rel_tol=rtol, abs_tol=atol):
+                return True
+            return self._nan_equal and math.isnan(actual) and math.isnan(golden)
         return bool(actual == golden)
 
     def _compare(
@@ -150,11 +173,26 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
         if len(actual) != len(golden):
             failures.append(f"{path}: length {len(actual)} != golden {len(golden)}")
             return
+        # A whole unchanged column is compared in C. List equality takes the
+        # same NaN object as equal, which only nan_equal allows.
+        if self._nan_equal and actual == golden:
+            return
         tolerance = self._tolerance_for(key)
+        atol, rtol = tolerance
+        # Equal values and close floats skip the generic _close: same
+        # answer, far less work per row of a long series.
         mismatches = [
             i
             for i, (a, g) in enumerate(zip(actual, golden, strict=True))
-            if not self._close(a, g, tolerance)
+            if not (
+                a == g
+                or (
+                    isinstance(a, float)
+                    and isinstance(g, float)
+                    and math.isclose(a, g, rel_tol=rtol, abs_tol=atol)
+                )
+            )
+            and not self._close(a, g, tolerance)
         ]
         for i in mismatches[: self._report_limit]:
             self._compare_scalar(
@@ -181,8 +219,8 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
         if _is_number(actual) and _is_number(golden):
             atol, rtol = tolerance
             failures.append(
-                f"{path}: golden={golden:.6g} actual={actual:.6g}"
-                f" |Δ|={abs(actual - golden):.6g} tol={atol:g}"
+                f"{path}: golden={_short(golden)} actual={_short(actual)}"
+                f" |Δ|={_short(abs(actual - golden))} tol={atol:g}"
                 + (f" rel={rtol:g}" if rtol else "")
             )
         else:

@@ -8,6 +8,7 @@ final integration test with the golden_master fixture.
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 import pytest
 
@@ -109,6 +110,14 @@ def test_bool_not_treated_as_number() -> None:
         matcher({"on": True}, {"on": False})
 
 
+def test_other_real_numbers_use_tolerance() -> None:
+    # Fraction is a numbers.Real without being a float or an int.
+    matcher = tolerance_matcher(default=0.5)
+    assert matcher({"apples": Fraction(41, 4)}, {"apples": 10.0}) is True
+    with pytest.raises(AssertionError, match="apples: golden=10 actual=11"):
+        matcher({"apples": Fraction(11)}, {"apples": 10.0})
+
+
 def test_per_key_relative_tolerance() -> None:
     matcher = tolerance_matcher({"soc_pct": 0.1, "*_kw": (0.5, 1e-3)})
     # 10 MW grid power: 1e-3 rel gives 10 kW slack on top of 0.5 kW abs
@@ -156,6 +165,14 @@ def test_nan_equal_false_rejects_nan_pairs() -> None:
     matcher = tolerance_matcher(nan_equal=False)
     with pytest.raises(AssertionError, match=r"value: golden=nan actual=nan"):
         matcher(nan, nan)
+
+
+def test_nan_equal_false_rejects_the_same_nan_in_a_series() -> None:
+    # The very same NaN object on both sides, as a list compares it equal.
+    apples = [1.0, math.nan]
+    matcher = tolerance_matcher(nan_equal=False)
+    with pytest.raises(AssertionError, match=r"value\[1\]: golden=nan actual=nan"):
+        matcher(apples, apples)
 
 
 def test_all_failures_reported_together() -> None:
