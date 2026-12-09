@@ -13,6 +13,12 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, numbers.Real) and not isinstance(value, bool)
 
 
+def _short(value: Any) -> str:
+    """Return *value* at 6 significant digits, for a failure message."""
+    # Before Python 3.12, Fraction and other numbers.Real reject "g".
+    return f"{value if isinstance(value, (int, float)) else float(value):.6g}"
+
+
 def _is_sequence(value: Any) -> bool:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes))
 
@@ -181,8 +187,8 @@ class _ToleranceComparison:  # pylint: disable=too-few-public-methods
         if _is_number(actual) and _is_number(golden):
             atol, rtol = tolerance
             failures.append(
-                f"{path}: golden={golden:.6g} actual={actual:.6g}"
-                f" |Δ|={abs(actual - golden):.6g} tol={atol:g}"
+                f"{path}: golden={_short(golden)} actual={_short(actual)}"
+                f" |Δ|={_short(abs(actual - golden))} tol={atol:g}"
                 + (f" rel={rtol:g}" if rtol else "")
             )
         else:
