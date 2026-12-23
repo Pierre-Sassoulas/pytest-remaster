@@ -8,13 +8,12 @@ description = "Pytest plugin for golden master (characterisation) testing with a
 readme = "README.md"
 license = "MIT"
 authors = [ { name = "Pierre Sassoulas" } ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Framework :: Pytest",
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -30,7 +29,7 @@ optional-dependencies.dev = [
   "pandas",
   "pandas-stubs",
   "pre-commit",
-  "pylint>=4.2.1; python_version>='3.11'",
+  "pylint>=4.2.1",
   "pyright",
   "pytest-cov",
   "ty",
@@ -42,7 +41,7 @@ entry-points.pytest11.remaster = "pytest_remaster.plugin"
 [tool.setuptools_scm]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 88
 format.skip-magic-trailing-comma = true
 lint.extend-select = [
