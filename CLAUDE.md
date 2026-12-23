@@ -12,6 +12,8 @@ regeneration.
   `discover_test_files`
 - `src/pytest_remaster/golden_master.py` — `GoldenMaster`, `MalformedTestCase`,
   normalizers
+- `src/pytest_remaster/reporting.py` — `Report`: failure messages, `collecting()` state,
+  list of updated files
 - `src/pytest_remaster/inline.py` — `InlineLine`, parsing and rewriting of
   `# key: value` expectation comments
 - `src/pytest_remaster/matchers.py` — `tolerance_matcher`
