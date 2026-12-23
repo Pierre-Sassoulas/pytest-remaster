@@ -13,9 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from pytest_remaster.comparison import Comparison
 from pytest_remaster.discovery import CaseData
 from pytest_remaster.inline import (
+    InlineChanges,
     InlineLine,
     find_inline_lines,
     has_expectation,
@@ -24,13 +27,12 @@ from pytest_remaster.inline import (
     inline_mismatches,
     inline_pattern,
     read_lines,
-    rewrite_lines,
     write_lines,
 )
+from pytest_remaster.placement import InlineFinder, only_follows, remaster_comments
 from pytest_remaster.reporting import Report
 
 if TYPE_CHECKING:
-    import pytest
     from _pytest.config import Config
 
 
@@ -144,6 +146,15 @@ def _show_dynamic(text: str, placeholders: Mapping[str, str] | None) -> str:
     for marker, value in _placeholder_pairs(placeholders):
         text = text.replace(marker, value)
     return text
+
+
+def _inline_matcher(
+    matcher: Callable[[str, Any], bool] | None, placeholders: Mapping[str, str] | None
+) -> Callable[[str, Any], bool] | None:
+    """Return *matcher* reading the placeholders as their value."""
+    if matcher is None:
+        return None
+    return lambda text, value: matcher(_show_dynamic(text, placeholders), value)
 
 
 def _inline_update(
@@ -629,6 +640,7 @@ class GoldenMaster:
         matcher: Callable[[str, Any], bool] | None = None,
         comment: str = "#",
         version: tuple[int, ...] = sys.version_info[:3],
+        max_width: int | None = None,
         placeholders: Mapping[str, str] | None = None,
     ) -> None:
         """Compare actual values against expectations written in the input file.
@@ -681,6 +693,14 @@ class GoldenMaster:
                 ``>``, ``<``, ``>=``, ``<=``); it is checked and rewritten
                 only when the condition holds, so one line can say
                 something different for old and new versions.
+            max_width: Let remaster choose where a comment it rewrites
+                goes: at the end of its line of code when the line stays
+                within this many characters, else on a ``# +1:`` line of
+                its own above. A comment that still matches never moves.
+                When lines moved, the file is checked a second time, to
+                correct the values that are line numbers: *runner* must
+                then read the file again, not reuse what it read before.
+                Default: every comment stays where it is.
             placeholders: Dynamic values stored as ``{{ name }}``. See check().
 
         A comment may be about another line than its own: ``# +1: total: 5``
@@ -694,44 +714,92 @@ class GoldenMaster:
 
         """
         path = Path(path)
-        pattern = inline_pattern(extractors, key_pattern, comment)
+        finder = InlineFinder(
+            inline_pattern(extractors, key_pattern, comment),
+            comment,
+            version,
+            after_code=key_pattern is not None,
+        )
         lines = read_lines(path)
-        if not has_expectation(lines, pattern, key_pattern is not None):
+        if not has_expectation(lines, finder.pattern, finder.after_code):
             raise MalformedTestCase(
                 f"{path} — no inline expectation found (looked for "
                 + inline_keys(extractors, key_pattern, comment)
                 + ")"
             )
-        changed = inline_changes(
-            find_inline_lines(path, lines, pattern, version, key_pattern is not None),
-            extractors,
-            runner,
-            lambda value: _hide_dynamic(serializer(value), placeholders),
-            matcher
-            and (lambda text, value: matcher(_show_dynamic(text, placeholders), value)),
-            update=_inline_update(matcher, serializer, placeholders),
-        )
-        if not changed:
-            return
-        mismatches = inline_mismatches(path, changed)
-        if self._remaster:
-            actuals = {key: change[1] for key, change in changed.items()}
-            write_lines(
-                path,
-                rewrite_lines(
-                    lines, pattern, version, actuals, key_pattern is not None
+
+        def check(lines: list[str]) -> InlineChanges:
+            return inline_changes(
+                find_inline_lines(
+                    path, lines, finder.pattern, version, finder.after_code
                 ),
+                extractors,
+                runner,
+                lambda value: _hide_dynamic(serializer(value), placeholders),
+                _inline_matcher(matcher, placeholders),
+                update=_inline_update(matcher, serializer, placeholders),
             )
-            self._report.updated.extend(
-                f"updated: {mismatch}" for mismatch in mismatches
+
+        if not (changed := check(lines)):
+            return
+        if self._remaster:
+            self._remaster_inline(
+                path,
+                remaster_comments(path, lines, finder, changed, max_width),
+                changed,
+                finder=finder,
+                check=check,
             )
         else:
             self._report.fail(
                 f"Mismatch at {path}:\n"
-                + "\n".join(mismatches)
+                + "\n".join(inline_mismatches(path, changed))
                 + "\n"
                 + self._report.hint(f"update {path}")
             )
+
+    def _write_inline(
+        self, path: Path, lines: list[str], changed: InlineChanges
+    ) -> None:
+        write_lines(path, lines)
+        self._report.updated.extend(
+            f"updated: {mismatch}" for mismatch in inline_mismatches(path, changed)
+        )
+
+    def _remaster_inline(
+        self,
+        path: Path,
+        remastered: tuple[list[str], dict[int, int]],
+        changed: InlineChanges,
+        *,
+        finder: InlineFinder,
+        check: Callable[[list[str]], InlineChanges],
+    ) -> None:
+        """Write *path*, then fix the values that are the number of a moved line.
+
+        They are found by a second *check*, once the file is written. The
+        runner may have read the file before the lines moved, and be wrong
+        about all of them now: nothing more is written unless every change
+        is a number that followed its line.
+        """
+        lines, moved = remastered
+        self._write_inline(path, lines, changed)
+        if not moved:
+            return
+        try:
+            again = check(lines)
+        # Whatever a runner lost in its own file raises.
+        except (Exception, pytest.fail.Exception):  # noqa: BLE001  # pylint: disable=broad-except
+            again = None
+        if again is None or not only_follows(again, moved):
+            self._report.updated.append(
+                f"{path}: some lines moved and the values could not be checked"
+                " again, run --remaster once more"
+            )
+        elif again:
+            # In place: another move would make other numbers wrong.
+            lines, _ = remaster_comments(path, lines, finder, again, None)
+            self._write_inline(path, lines, again)
 
     @staticmethod
     def _outputs(

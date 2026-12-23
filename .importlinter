@@ -23,6 +23,7 @@ containers =
 layers =
     factory | pandas_io | patching | plugin
     golden_master
+    placement
     comparison | discovery | inline | matchers | reporting
 
 [importlinter:contract:stdlib-pure-core]
@@ -37,6 +38,7 @@ source_modules =
     pytest_remaster.inline
     pytest_remaster.matchers
     pytest_remaster.patching
+    pytest_remaster.placement
     pytest_remaster.plugin
     pytest_remaster.reporting
 # Checks each module itself, so ``pytest_remaster`` means ``__init__`` only.

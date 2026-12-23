@@ -317,6 +317,16 @@ of expectations then fits above its line:
 apple  # color: red
 ```
 
+`--remaster` leaves every comment where it is, however long the line gets. With
+`max_width=88`, a comment it rewrites goes at the end of its line of code when the line
+stays within 88 characters, else on a `# +1:` line above. The comments that still match
+do not move, and the line numbers written before a key (`# +1:`) are kept right. A value
+can be a line number itself (`# fruit: Fruit(line=3)`), so when lines moved the file is
+checked a second time and these numbers are corrected. For that the runner must read the
+file again: parse `line.path` inside it, not before `check_inline`. When the second
+check cannot be trusted, nothing more is written and the report asks to run `--remaster`
+once more.
+
 `tests/demo_astroid/` uses this for functional tests of a type inference engine: the
 runner finds the syntax node on the line, and the comments say what must be inferred for
 it (`Cat().speak()  # inferred: Const('meow')`).
