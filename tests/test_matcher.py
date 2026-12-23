@@ -82,7 +82,8 @@ def test_matcher_assertion_error_detail(inner_test: InnerTest) -> None:
     result.stdout.fnmatch_lines([
         "*Mismatch at *expected.txt:*",
         "*row 3: golden=1.0 actual=3.0 tol=0.5*",
-        "*Run with --remaster to update *expected.txt*",
+        "To update *expected.txt, run:",
+        "pytest --remaster *",
     ])
     # The AssertionError message replaces the unified diff
     result.stdout.no_fnmatch_line("*+++ actual*")
@@ -157,7 +158,7 @@ def test_matcher_missing_file_no_remaster(inner_test: InnerTest) -> None:
                 [1.0], tmp_path / "expected.txt", comparison=Comparison(matcher=boom)
             )
         """).run("--no-remaster", failed=1)
-    result.stdout.fnmatch_lines(["*does not exist*--remaster*"])
+    result.stdout.fnmatch_lines(["*does not exist. To create *", "pytest --remaster *"])
     result.stdout.no_fnmatch_line("*matcher must not be called*")
 
 

@@ -26,7 +26,8 @@ overrides the project default for one test or class — `@pytest.mark.remaster(F
 pins a fragile golden strict even when the project remasters by default — while the CLI
 wins over the marker, so a deliberate run can always move (or freeze) every baseline.
 For a whole directory, override the `remaster` fixture in its `conftest.py`; for both
-modes inside one test body, construct `GoldenMaster(remaster=...)` directly.
+modes inside one test body, construct `GoldenMaster(remaster=..., request=request)`
+directly.
 
 ## Example 1: directory per test case
 

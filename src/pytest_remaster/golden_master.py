@@ -6,6 +6,7 @@ import itertools
 import json
 import re
 import sys
+import warnings
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from pytest_remaster.inline import (
 from pytest_remaster.reporting import Report
 
 if TYPE_CHECKING:
+    import pytest
     from _pytest.config import Config
 
 
@@ -277,6 +279,11 @@ class GoldenMaster:
                 normalizers=[whitespace_normalizer]
             )
             return golden_master
+
+    ``request`` is the pytest request of the running test. The fixture
+    gives it, so that a mismatch can say the command that remasters this
+    test. ``config`` is deprecated and will be removed in 1.0: give
+    ``request``, which holds it.
     """
 
     def __init__(
@@ -286,11 +293,21 @@ class GoldenMaster:
         *,
         split: str | Sequence[str] | None = None,
         comparison: Comparison | None = None,
+        request: pytest.FixtureRequest | None = None,
     ) -> None:
+        if config is not None:
+            warnings.warn(
+                "GoldenMaster(config=...) is deprecated and will be removed in"
+                " pytest-remaster 1.0, use GoldenMaster(request=request) instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        elif request is not None:
+            config = request.config
         self.comparison = comparison or Comparison()
         self._remaster = remaster
         self._split = split
-        self._report = Report(config)
+        self._report = Report(config, request.node.nodeid if request else None)
 
     @contextmanager
     def collecting(self) -> Generator[None]:

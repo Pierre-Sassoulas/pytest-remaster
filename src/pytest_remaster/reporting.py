@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import difflib
+import os
+import shlex
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,16 +22,25 @@ class Report:
     ``updated`` lists what was written or deleted, one line per file.
     """
 
-    def __init__(self, config: Config | None = None) -> None:
+    def __init__(self, config: Config | None = None, nodeid: str | None = None) -> None:
         self.updated: list[str] = []
         self._config = config
+        self._nodeid = nodeid
         self._collecting_depth = 0
         self._mismatches: list[str] = []
 
-    @staticmethod
-    def hint(action: str) -> str:
-        """Tell how to fix a mismatch."""
-        return f"Run with --remaster to {action}."
+    def hint(self, action: str) -> str:
+        """Tell how to fix a mismatch, with the command when the test is known."""
+        if self._config is None or self._nodeid is None:
+            return f"Run with --remaster to {action}."
+        # The id starts at the root of the project, the command is pasted in
+        # the directory pytest was run from.
+        path, separator, name = self._nodeid.partition("::")
+        path = os.path.relpath(
+            self._config.rootpath / path, self._config.invocation_params.dir
+        )
+        test = shlex.quote(f"{path}{separator}{name}")
+        return f"To {action}, run:\npytest --remaster {test}"
 
     @contextmanager
     def collecting(self) -> Generator[None]:

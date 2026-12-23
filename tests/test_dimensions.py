@@ -123,7 +123,7 @@ def test_override_mismatch_no_remaster_hints_override(inner_test: InnerTest) -> 
             base.write_text("generic output\\n")
             golden_master.check("new output", base, override_path=override)
         """).run("--no-remaster", failed=1)
-    result.stdout.fnmatch_lines(["*--remaster*a.314.txt*"])
+    result.stdout.fnmatch_lines(["To update *a.314.txt, run:", "pytest --remaster *"])
 
 
 def test_override_redundant_remaster_deletes(inner_test: InnerTest) -> None:
@@ -446,7 +446,8 @@ def test_dimensions_split_marker_keeps_remaster_mode(
         """).run("--strict-markers", failed=1)
     result.stdout.fnmatch_lines([
         "*Mismatch at*a.txt*",
-        "*--remaster to update*a.pypy.txt*",
+        "To update *a.pypy.txt, run:",
+        "pytest --remaster *",
     ])
 
 

@@ -51,6 +51,8 @@ regeneration.
 
 - `GoldenMaster` — fixture, `check()` for single file, `check_all()` for directory,
   `check_each()` for named outputs (runner + extractors)
+  - `request=` — the pytest request, given by the fixture: take anything new from it
+    rather than adding a constructor argument. `config=` is deprecated, removed in 1.0
   - `comparison=Comparison(...)` — on `check`, `check_all`, `check_each` and
     `golden_case_test`: how the actual value is compared with the file. Resolution:
     `Output.comparison`, then the call's `comparison=`, then `golden_master.comparison`

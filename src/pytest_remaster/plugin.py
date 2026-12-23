@@ -107,6 +107,6 @@ def golden_master(
     # pylint: disable-next=import-outside-toplevel
     from pytest_remaster.golden_master import GoldenMaster
 
-    gm = GoldenMaster(remaster=remaster, config=request.config, split=remaster_split)
+    gm = GoldenMaster(remaster=remaster, split=remaster_split, request=request)
     yield gm
     gm.assert_remastered()
