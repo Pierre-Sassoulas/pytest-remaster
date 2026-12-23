@@ -30,10 +30,10 @@ optional-dependencies.dev = [
   "pandas",
   "pandas-stubs",
   "pre-commit",
-  "pylint>4",
+  "pylint>=4.2.1; python_version>='3.11'",
   "pyright",
   "pytest-cov",
-  "ty"
+  "ty",
 ]
 optional-dependencies.pandas = [ "pandas" ]
 urls.Homepage = "https://github.com/Pierre-Sassoulas/pytest-remaster"

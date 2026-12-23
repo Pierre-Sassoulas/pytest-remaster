@@ -3,7 +3,7 @@ ci:
 
 repos:
   - repo: https://github.com/charliermarsh/ruff-pre-commit
-    rev: "v0.16.8"
+    rev: "v0.17.8"
     hooks:
       - id: ruff-check
         args: ["--fix"]
@@ -18,7 +18,7 @@ repos:
         args: [--markdown-linebreak-ext=md]
       - id: end-of-file-fixer
   - repo: https://github.com/tox-dev/pyproject-fmt
-    rev: "v2.29.4"
+    rev: "v2.31.6"
     hooks:
       - id: pyproject-fmt
   - repo: local
@@ -32,7 +32,7 @@ repos:
         # Code analysed by the demo, wrong on purpose in places.
         exclude: "tests/demo_astroid/cases/"
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.3.1
+    rev: v2.5.0
     hooks:
       - id: mypy
         args: ["--strict"]
@@ -70,7 +70,7 @@ repos:
         require_serial: true
         types: [python]
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.9.9
+    rev: v3.10.3
     hooks:
       - id: prettier
         args: [--prose-wrap=always, --print-width=88]
