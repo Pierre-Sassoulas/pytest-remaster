@@ -217,6 +217,59 @@ the result must fit on one line) and `comment=` for files that do not use `#` (e
 `comment="//"`). A file without any expectation raises `MalformedTestCase`, so a test
 never passes by checking nothing.
 
+A comment does not have to say everything. With `matcher=`, a function decides whether
+the comment still describes the actual value, and a comment that does is left alone,
+even by `--remaster`. `pattern_matcher` reads the comment like what follows `case` in a
+`match` statement:
+
+```
+apple  # fruit: Fruit(name='apple', size=5)
+kiwi  # fruit: Fruit(size=4)
+banana  # fruit: Fruit()
+```
+
+```python
+from pytest_remaster import pattern_matcher, pattern_namespace, pattern_serializer
+
+
+@dataclass
+class Fruit:
+    name: str
+    size: int
+
+
+def fruit(line: InlineLine) -> Fruit:
+    return Fruit(line.code, len(line.code))
+
+
+NAMES = pattern_namespace(Fruit=Fruit)  # the names a pattern can use
+
+golden_master.check_inline(
+    FRUITS,
+    {"fruit": fruit},
+    serializer=pattern_serializer(NAMES),  # what --remaster writes
+    matcher=pattern_matcher(NAMES),
+)
+```
+
+A pattern that stops matching fails the test, and `--remaster` replaces it with what the
+serializer writes. A pattern cannot have a bare name (`case fruit:` would match
+anything) nor a guard; use `_` for "anything".
+
+- `pattern_namespace(*modules, **names)` gathers the builtin classes (`int`,
+  `ValueError`), the classes of the modules you give, and your own names.
+- `pattern_serializer(names, custom=)` writes numbers, text, lists, dicts, enum members
+  and dataclasses in full, and anything else as its class (`ValueError()`). `custom`
+  writes your own types: `custom(value, serialize)` returns a pattern, or `None` to
+  leave the value to the default rules. Prefer it to `repr`, which writes `nan` or
+  `<Color.RED: 1>`: not patterns.
+
+The comment is never run as code: it is parsed and refused unless it is one pattern,
+without any call or f-string, and it only sees the names you gave. A comment that
+matches costs one match and no serialization. Your own matcher is any
+`matcher(expected_text, actual_value) -> bool`; it can raise `AssertionError` to explain
+a refusal, and must accept what the serializer writes.
+
 An expectation can depend on the Python version, with a condition before the key (`>`,
 `<`, `>=` or `<=`):
 

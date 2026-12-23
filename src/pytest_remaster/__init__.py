@@ -17,6 +17,11 @@ from pytest_remaster.golden_master import (
 from pytest_remaster.inline import InlineLine
 from pytest_remaster.matchers import Tolerance, ToleranceSpec, tolerance_matcher
 from pytest_remaster.patching import PatchRegistry
+from pytest_remaster.patterns import (
+    pattern_matcher,
+    pattern_namespace,
+    pattern_serializer,
+)
 
 if TYPE_CHECKING:
     from pytest_remaster.pandas_io import (
@@ -42,6 +47,9 @@ __all__ = [
     "json_normalizer",
     "json_serializer",
     "mock_calls_serializer",
+    "pattern_matcher",
+    "pattern_namespace",
+    "pattern_serializer",
     "resolve_with_override",
     "scenario_outputs",  # pylint: disable=undefined-all-variable
     "tolerance_matcher",

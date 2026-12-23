@@ -22,6 +22,7 @@ from pytest_remaster.inline import (
     has_expectation,
     inline_changes,
     inline_keys,
+    inline_mismatches,
     inline_pattern,
     read_lines,
     rewrite_lines,
@@ -684,6 +685,7 @@ class GoldenMaster:
         key_pattern: str | None = None,
         runner: Callable[[InlineLine], Any] | None = None,
         serializer: Callable[[Any], str] = str,
+        matcher: Callable[[str, Any], bool] | None = None,
         comment: str = "#",
         version: tuple[int, ...] = sys.version_info[:3],
         placeholders: Mapping[str, str] | None = None,
@@ -727,6 +729,9 @@ class GoldenMaster:
                 result is given to every extractor of that line.
             serializer: Converts each value to string. Default: str().
                 The result must fit on one line.
+            matcher: ``matcher(expected_text, actual_value) -> bool``, for
+                comments saying less than the whole value: one that matches
+                is kept, even under remaster. See :func:`pattern_matcher`.
             comment: The comment marker of the input file. Default: ``#``.
             version: The version that conditional expectations are read
                 against. Default: the running interpreter. An expectation
@@ -760,15 +765,14 @@ class GoldenMaster:
             extractors,
             runner,
             lambda value: _hide_dynamic(serializer(value), placeholders),
+            matcher
+            and (lambda text, value: matcher(_show_dynamic(text, placeholders), value)),
         )
         if not changed:
             return
-        mismatches = [
-            f"{path}:{lineno}: {label}: expected {expected!r}, got {actual!r}"
-            for (lineno, label), (expected, actual) in changed.items()
-        ]
+        mismatches = inline_mismatches(path, changed)
         if self._remaster:
-            actuals = {key: actual for key, (_, actual) in changed.items()}
+            actuals = {key: change[1] for key, change in changed.items()}
             write_lines(
                 path,
                 rewrite_lines(
