@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
 import itertools
 import json
 import re
@@ -12,8 +11,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-import pytest
 
 from pytest_remaster.comparison import Comparison
 from pytest_remaster.discovery import CaseData
@@ -29,6 +26,7 @@ from pytest_remaster.inline import (
     rewrite_lines,
     write_lines,
 )
+from pytest_remaster.reporting import Report
 
 if TYPE_CHECKING:
     from _pytest.config import Config
@@ -292,10 +290,7 @@ class GoldenMaster:
         self.comparison = comparison or Comparison()
         self._remaster = remaster
         self._split = split
-        self._config = config
-        self._updated: list[str] = []
-        self._collecting_depth = 0
-        self._mismatches: list[str] = []
+        self._report = Report(config)
 
     @contextmanager
     def collecting(self) -> Generator[None]:
@@ -317,43 +312,15 @@ class GoldenMaster:
         while the caller holds its own block; everything is reported once,
         at the outermost exit.
         """
-        self._collecting_depth += 1
-        try:
+        with self._report.collecting():
             yield
-        finally:
-            self._collecting_depth -= 1
-            if self._collecting_depth == 0:
-                mismatches = self._mismatches[:]
-                self._mismatches.clear()
-            else:
-                mismatches = []
-        if mismatches:
-            count = len(mismatches)
-            pytest.fail(
-                f"{count} golden master mismatch{'es' if count > 1 else ''}:\n\n"
-                + "\n\n".join(mismatches),
-                pytrace=False,
-            )
-
-    def _fail(self, message: str) -> None:
-        """Fail immediately, or record the failure inside collecting()."""
-        if self._collecting_depth:
-            self._mismatches.append(message)
-        else:
-            pytest.fail(message, pytrace=False)
 
     def assert_remastered(self) -> None:
         """Fail if any golden masters were updated during this test.
 
         Called automatically by the ``golden_master`` fixture at teardown.
         """
-        if self._updated:
-            summary = "\n".join(self._updated)
-            self._updated.clear()
-            pytest.fail(
-                f"Expected files updated, please review the changes:\n{summary}",
-                pytrace=False,
-            )
+        self._report.assert_remastered()
 
     def check(
         self,
@@ -501,7 +468,7 @@ class GoldenMaster:
             )
             self._dedup_chain(write_path, chain, expected_path, normalizer)
         else:
-            self._fail_mismatch(
+            self._report.mismatch(
                 actual_str, expected_str, compare_path, write_path, detail=detail
             )
 
@@ -720,12 +687,15 @@ class GoldenMaster:
                     lines, pattern, version, actuals, key_pattern is not None
                 ),
             )
-            self._updated.extend(f"updated: {mismatch}" for mismatch in mismatches)
+            self._report.updated.extend(
+                f"updated: {mismatch}" for mismatch in mismatches
+            )
         else:
-            self._fail(
+            self._report.fail(
                 f"Mismatch at {path}:\n"
                 + "\n".join(mismatches)
-                + f"\nRun with --remaster to update {path}."
+                + "\n"
+                + self._report.hint(f"update {path}")
             )
 
     @staticmethod
@@ -756,13 +726,13 @@ class GoldenMaster:
         if not actual_str:
             write_path.unlink(missing_ok=True)
             if expected_str is not None:
-                self._updated.append(f"deleted: {write_path}")
+                self._report.updated.append(f"deleted: {write_path}")
         else:
             write_path.parent.mkdir(parents=True, exist_ok=True)
             existed = write_path.exists()
             write_path.write_text(actual_str + "\n", encoding="utf-8")
             action = "updated" if existed else "created"
-            self._updated.append(f"{action}: {write_path}")
+            self._report.updated.append(f"{action}: {write_path}")
 
     def _dedup_chain(
         self,
@@ -791,71 +761,13 @@ class GoldenMaster:
                 continue
             if self._remaster:
                 current.unlink()
-                self._updated.append(f"deleted (redundant): {current}")
+                self._report.updated.append(f"deleted (redundant): {current}")
             else:
-                self._fail(
+                self._report.fail(
                     f"{current} is identical to {candidate},"
                     f" remove the redundant override."
                 )
             return
-
-    def _fail_mismatch(
-        self,
-        actual_str: str,
-        expected_str: str | None,
-        compare_path: Path,
-        write_path: Path,
-        *,
-        detail: str | None = None,
-    ) -> None:
-        if expected_str is None:
-            self._fail(
-                f"Expected file {compare_path} does not exist. "
-                f"Run with --remaster to create {write_path}."
-            )
-            return
-        if detail is not None:
-            self._fail(
-                f"Mismatch at {compare_path}:\n{detail}\n"
-                f"Run with --remaster to update {write_path}."
-            )
-            return
-        diff_lines = list(
-            difflib.unified_diff(
-                expected_str.splitlines(keepends=True),
-                actual_str.splitlines(keepends=True),
-                fromfile=str(compare_path),
-                tofile="actual",
-            )
-        )
-        diff_text = self._maybe_truncate(diff_lines)
-        self._fail(
-            f"Mismatch at {compare_path}:\n{diff_text}\n"
-            f"Run with --remaster to update {write_path}."
-        )
-
-    _VERBOSE_NO_TRUNCATE = 2
-
-    def _maybe_truncate(self, lines: list[str]) -> str:
-        if self._config is None:
-            return "".join(lines)
-        raw_lines = self._config.getini("truncation_limit_lines")
-        raw_chars = self._config.getini("truncation_limit_chars")
-        if raw_lines is None and raw_chars is None:
-            return "".join(lines)
-        max_lines = int(raw_lines or 0)
-        max_chars = int(raw_chars or 0)
-        verbose = self._config.get_verbosity(self._config.VERBOSITY_ASSERTIONS)
-        if verbose >= self._VERBOSE_NO_TRUNCATE or max_lines == max_chars == 0:
-            return "".join(lines)
-        if 0 < max_lines < len(lines):
-            hidden = len(lines) - max_lines
-            truncated = lines[:max_lines]
-            truncated.append(
-                f"\n...diff truncated ({hidden} lines hidden), use '-vv' to show\n"
-            )
-            return "".join(truncated)
-        return "".join(lines)
 
     def check_all(
         self,
@@ -923,10 +835,10 @@ class GoldenMaster:
         if self._remaster:
             for extra in existing[count:]:
                 extra.unlink()
-                self._updated.append(f"deleted: {extra}")
+                self._report.updated.append(f"deleted: {extra}")
         else:
             extra_files = [p.name for p in existing[count:]]
-            self._fail(
+            self._report.fail(
                 f"Expected {len(existing)} results but got {count}. "
-                f"Extra files: {extra_files}. Run with --remaster to clean up."
+                f"Extra files: {extra_files}. " + self._report.hint("clean up")
             )
