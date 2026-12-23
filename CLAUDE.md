@@ -7,6 +7,7 @@ regeneration.
 
 - `src/pytest_remaster/plugin.py` — Pytest plugin: `--remaster`/`--no-remaster` options,
   `remaster`, `remaster_split` and `golden_master` fixtures
+- `src/pytest_remaster/comparison.py` — `Comparison`
 - `src/pytest_remaster/discovery.py` — `CaseData`, `discover_test_cases`,
   `discover_test_files`
 - `src/pytest_remaster/golden_master.py` — `GoldenMaster`, `MalformedTestCase`,
@@ -27,6 +28,8 @@ regeneration.
   remaster targets (via pytester)
 - `tests/test_discovery.py` — Tests for discovery (via pytester)
 - `tests/test_patching.py` — Tests for PatchRegistry (via pytester)
+- `tests/test_comparison.py` — Tests for Comparison and the fixture default (direct
+  calls and pytester)
 - `tests/test_matcher.py` — Tests for matcher/deserializer hooks (via pytester)
 - `tests/test_collecting.py` — Tests for collecting() failure aggregation (via pytester)
 - `tests/test_factory.py` — Tests for golden_case_test (via pytester)
@@ -46,9 +49,18 @@ regeneration.
 
 - `GoldenMaster` — fixture, `check()` for single file, `check_all()` for directory,
   `check_each()` for named outputs (runner + extractors)
-  - `matcher=` + `deserializer=` — pluggable comparison on deserialized values (e.g.
+  - `comparison=Comparison(...)` — on `check`, `check_all`, `check_each` and
+    `golden_case_test`: how the actual value is compared with the file. Resolution:
+    `Output.comparison`, then the call's `comparison=`, then `golden_master.comparison`
+    (text equality unless a `conftest.py` overrides the fixture to set it)
+- `Comparison(normalizers=, deserializer=, matcher=, roundtrip=)` — frozen dataclass,
+  invalid combinations raise ValueError at construction; `Comparison()` is strict text
+  equality
+  - `normalizers` — list of functions applied in order to both texts before comparing;
+    excludes `matcher`
+  - `matcher` + `deserializer` — pluggable comparison on deserialized values (e.g.
     numeric tolerance); matcher may raise AssertionError for rich failure detail
-  - `roundtrip=` — matcher receives `deserializer(serializer(actual))` so both sides
+  - `roundtrip` — matcher receives `deserializer(serializer(actual))` so both sides
     carry storage precision; identical serialized content matches without the matcher
 - `tolerance_matcher(tolerances, rel=, default=, report_limit=, nan_equal=, total_limit=)`
   — built-in matcher: per-key tolerances (exact key, then fnmatch patterns, then
@@ -89,9 +101,9 @@ regeneration.
   closest class of the namespace; `custom(value, serialize)` first, for own types
 - `pattern_namespace(*modules, builtins=True, **names)` — builtin classes + public
   classes defined in the package of each module + extra names
-- `Output` — per-suffix spec for `check_each()`: extract + own
-  serializer/normalizer/deserializer/matcher/roundtrip + `name` override (str or
-  callable receiving CaseData); comparison fields override the shared kwargs as a unit
+- `Output` — per-suffix spec for `check_each()`: extract + own `serializer`,
+  `comparison` and `name` override (str or callable receiving CaseData); each falls back
+  to the shared kwarg when left out
 - `dataframe_serializer(float_format=)` / `dataframe_deserializer(index_col=)` — CSV at
   fixed precision out, column → series mapping back in (`pandas` extra)
 - `CaseData` — returned by discovery, `.input` path + `.expected(index, suffix)` helper
@@ -105,7 +117,8 @@ regeneration.
   per case, clear failure for missing results
 - `discover_test_cases(base_dir)` — leaf directories → `CaseData`
 - `discover_test_files(base_dir, pattern)` — files by glob → `CaseData`
-- `json_normalizer`, `whitespace_normalizer` — opt-in normalizers for `check()`
+- `json_normalizer`, `whitespace_normalizer` — opt-in normalizers for
+  `Comparison(normalizers=[...])`
 - `json_serializer(indent=, sort_keys=, ensure_ascii=)` — JSON serializer factory
 - `mock_calls_serializer(name)` — serializer for `mock.call_args_list`
 

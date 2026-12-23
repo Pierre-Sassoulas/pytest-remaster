@@ -11,6 +11,8 @@ def test_matcher_within_tolerance_passes(inner_test: InnerTest) -> None:
         import math
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def close(actual, expected):
             golden = [float(x) for x in expected.split()]
             return all(
@@ -24,7 +26,7 @@ def test_matcher_within_tolerance_passes(inner_test: InnerTest) -> None:
                 [1.1, 2.0],
                 expected,
                 serializer=lambda vals: " ".join(f"{v:.6g}" for v in vals),
-                matcher=close,
+                comparison=Comparison(matcher=close),
             )
             # Within tolerance: golden untouched, no churn even in remaster mode
             assert expected.read_text() == "1.0 2.0\\n"
@@ -36,6 +38,8 @@ def test_matcher_beyond_tolerance_fails(inner_test: InnerTest) -> None:
     result = inner_test("""
         import math
         from pathlib import Path
+
+        from pytest_remaster import Comparison
 
         def close(actual, expected):
             golden = [float(x) for x in expected.split()]
@@ -50,7 +54,7 @@ def test_matcher_beyond_tolerance_fails(inner_test: InnerTest) -> None:
                 [3.0, 2.0],
                 expected,
                 serializer=lambda vals: " ".join(f"{v:.6g}" for v in vals),
-                matcher=close,
+                comparison=Comparison(matcher=close),
             )
         """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines(["*Mismatch at*", "*--remaster*"])
@@ -65,13 +69,15 @@ def test_matcher_assertion_error_detail(inner_test: InnerTest) -> None:
     result = inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def explain(actual, expected):
             raise AssertionError("row 3: golden=1.0 actual=3.0 tol=0.5")
 
         def test_detail(golden_master, tmp_path):
             expected = tmp_path / "expected.txt"
             expected.write_text("1.0\\n")
-            golden_master.check([3.0], expected, matcher=explain)
+            golden_master.check([3.0], expected, comparison=Comparison(matcher=explain))
         """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines([
         "*Mismatch at *expected.txt:*",
@@ -87,6 +93,8 @@ def test_matcher_mismatch_remaster_rewrites(inner_test: InnerTest) -> None:
     result = inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def test_bless(golden_master, tmp_path):
             expected = tmp_path / "expected.txt"
             expected.write_text("1.0\\n")
@@ -94,7 +102,7 @@ def test_matcher_mismatch_remaster_rewrites(inner_test: InnerTest) -> None:
                 [3.0],
                 expected,
                 serializer=lambda vals: " ".join(f"{v:.6g}" for v in vals),
-                matcher=lambda actual, exp: False,
+                comparison=Comparison(matcher=lambda actual, exp: False),
             )
             # Rewritten with the serializer output
             assert expected.read_text() == "3\\n"
@@ -108,6 +116,8 @@ def test_matcher_with_deserializer(inner_test: InnerTest) -> None:
         import json
         import math
         from pathlib import Path
+
+        from pytest_remaster import Comparison
 
         def close(actual, expected):
             # actual arrives unserialized, expected deserialized from file text
@@ -124,8 +134,10 @@ def test_matcher_with_deserializer(inner_test: InnerTest) -> None:
                 {"w_bess_kw": 1.2},
                 expected,
                 serializer=json.dumps,
-                deserializer=json.loads,
-                matcher=close,
+                comparison=Comparison(
+                    deserializer=json.loads,
+                    matcher=close,
+                ),
             )
         """).run("--no-remaster", passed=1)
 
@@ -135,11 +147,15 @@ def test_matcher_missing_file_no_remaster(inner_test: InnerTest) -> None:
     result = inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def boom(actual, expected):
             raise RuntimeError("matcher must not be called when golden is missing")
 
         def test_missing(golden_master, tmp_path):
-            golden_master.check([1.0], tmp_path / "expected.txt", matcher=boom)
+            golden_master.check(
+                [1.0], tmp_path / "expected.txt", comparison=Comparison(matcher=boom)
+            )
         """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines(["*does not exist*--remaster*"])
     result.stdout.no_fnmatch_line("*matcher must not be called*")
@@ -150,13 +166,17 @@ def test_matcher_normalizer_mutually_exclusive(inner_test: InnerTest) -> None:
     inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def test_exclusive(golden_master, tmp_path):
             try:
                 golden_master.check(
                     "x",
                     tmp_path / "expected.txt",
-                    normalizer=str.strip,
-                    matcher=lambda a, e: True,
+                    comparison=Comparison(
+                        normalizers=[str.strip],
+                        matcher=lambda a, e: True,
+                    ),
                 )
                 assert False, "should have raised"
             except ValueError as exc:
@@ -170,10 +190,14 @@ def test_deserializer_requires_matcher(inner_test: InnerTest) -> None:
         import json
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def test_requires(golden_master, tmp_path):
             try:
                 golden_master.check(
-                    "x", tmp_path / "expected.txt", deserializer=json.loads
+                    "x",
+                    tmp_path / "expected.txt",
+                    comparison=Comparison(deserializer=json.loads),
                 )
                 assert False, "should have raised"
             except ValueError as exc:
@@ -186,6 +210,8 @@ def test_deserializer_receives_rstripped_text(inner_test: InnerTest) -> None:
     inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def parse(text):
             assert text == "1.0", repr(text)
             return float(text)
@@ -194,7 +220,9 @@ def test_deserializer_receives_rstripped_text(inner_test: InnerTest) -> None:
             expected = tmp_path / "expected.txt"
             expected.write_text("1.0  \\n\\n")
             golden_master.check(
-                1.0, expected, deserializer=parse, matcher=lambda a, e: a == e
+                1.0,
+                expected,
+                comparison=Comparison(deserializer=parse, matcher=lambda a, e: a == e),
             )
         """).run("--no-remaster", passed=1)
 
@@ -208,7 +236,7 @@ def test_matcher_bless_round_trip(inner_test: InnerTest) -> None:
     inner_test("""
         import math
         from pathlib import Path
-        from pytest_remaster import GoldenMaster
+        from pytest_remaster import Comparison, GoldenMaster
 
         def serialize(vals):
             return " ".join(f"{v:.6g}" for v in vals) + "\\n"
@@ -227,15 +255,15 @@ def test_matcher_bless_round_trip(inner_test: InnerTest) -> None:
 
             blesser = GoldenMaster(remaster=True)
             blesser.check(
-                actual, expected, serializer=serialize, deserializer=parse,
-                matcher=close,
+                actual, expected, serializer=serialize,
+                comparison=Comparison(deserializer=parse, matcher=close),
             )
             assert expected.read_text() == "1.25 2\\n"
 
             checker = GoldenMaster(remaster=False)
             checker.check(
-                actual, expected, serializer=serialize, deserializer=parse,
-                matcher=close,
+                actual, expected, serializer=serialize,
+                comparison=Comparison(deserializer=parse, matcher=close),
             )
         """).run("--no-remaster", passed=1)
 
@@ -249,6 +277,8 @@ def test_string_equality_fast_path_skips_matcher(inner_test: InnerTest) -> None:
     parsed golden) never runs.
     """
     inner_test("""
+        from pytest_remaster import Comparison
+
         def boom(actual, expected):
             raise RuntimeError("matcher must not run on identical content")
 
@@ -259,7 +289,7 @@ def test_string_equality_fast_path_skips_matcher(inner_test: InnerTest) -> None:
                 1234.5678,
                 expected,
                 serializer=lambda v: f"{v:.6g}",
-                matcher=boom,
+                comparison=Comparison(matcher=boom),
             )
         """).run("--no-remaster", passed=1)
 
@@ -271,6 +301,8 @@ def test_roundtrip_matcher_sees_stored_precision(inner_test: InnerTest) -> None:
     needs no extra slack for serialization rounding.
     """
     inner_test("""
+        from pytest_remaster import Comparison
+
         def check_quantized(actual, expected):
             assert actual == 1.26, f"expected quantized 1.26, got {actual!r}"
             assert expected == 1.25
@@ -283,9 +315,11 @@ def test_roundtrip_matcher_sees_stored_precision(inner_test: InnerTest) -> None:
                 1.2599999,  # full precision; %.3g storage is 1.26
                 expected,
                 serializer=lambda v: f"{v:.3g}",
-                deserializer=float,
-                matcher=check_quantized,
-                roundtrip=True,
+                comparison=Comparison(
+                    deserializer=float,
+                    matcher=check_quantized,
+                    roundtrip=True,
+                ),
             )
         """).run("--no-remaster", passed=1)
 
@@ -295,17 +329,23 @@ def test_roundtrip_requires_matcher_and_deserializer(inner_test: InnerTest) -> N
     inner_test("""
         import pytest
 
+        from pytest_remaster import Comparison
+
         def test_requires(golden_master, tmp_path):
             with pytest.raises(ValueError, match="roundtrip requires"):
                 golden_master.check(
-                    1.0, tmp_path / "expected.txt", roundtrip=True
+                    1.0,
+                    tmp_path / "expected.txt",
+                    comparison=Comparison(roundtrip=True),
                 )
             with pytest.raises(ValueError, match="roundtrip requires"):
                 golden_master.check(
                     1.0,
                     tmp_path / "expected.txt",
-                    matcher=lambda a, e: True,
-                    roundtrip=True,
+                    comparison=Comparison(
+                        matcher=lambda a, e: True,
+                        roundtrip=True,
+                    ),
                 )
         """).run("--no-remaster", passed=1)
 
@@ -316,6 +356,8 @@ def test_check_all_with_matcher(inner_test: InnerTest) -> None:
         import math
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def test_all(golden_master, tmp_path):
             (tmp_path / "expected_0.txt").write_text("1.0\\n")
             (tmp_path / "expected_1.txt").write_text("2.0\\n")
@@ -323,8 +365,10 @@ def test_check_all_with_matcher(inner_test: InnerTest) -> None:
                 [1.2, 2.1],
                 tmp_path,
                 serializer=lambda v: f"{v:.6g}",
-                deserializer=float,
-                matcher=lambda a, e: math.isclose(a, e, abs_tol=0.5),
+                comparison=Comparison(
+                    deserializer=float,
+                    matcher=lambda a, e: math.isclose(a, e, abs_tol=0.5),
+                ),
                 suffix=".txt",
             )
         """).run("--no-remaster", passed=1)

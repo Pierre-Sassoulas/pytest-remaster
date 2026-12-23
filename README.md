@@ -299,10 +299,52 @@ it (`Cat().speak()  # inferred: Const('meow')`).
 All examples auto-update expected files on mismatch. Review the diff in git, rerun. Pass
 `--no-remaster` for strict comparison.
 
-## Numeric tolerance with `matcher` and `deserializer`
+## Choosing how files are compared with `Comparison`
+
+With nothing else said, the text of the actual value must be equal to the text of the
+expected file. A `Comparison` says otherwise. Its `normalizers` are functions that clean
+both texts before they are compared, applied in order:
+
+```python
+from pytest_remaster import Comparison, whitespace_normalizer
+
+
+def test_fruit_salad(golden_master, tmp_path):
+    golden_master.check(
+        "apple  \nbanana\n",
+        tmp_path / "salad.txt",
+        comparison=Comparison(normalizers=[whitespace_normalizer, str.lower]),
+    )
+```
+
+`whitespace_normalizer` ignores spaces at the end of a line and the kind of line ending;
+`json_normalizer` ignores how a JSON file is laid out. Any function taking a text and
+returning a text works.
+
+Most projects want the same comparison everywhere. Say it once for all the tests of a
+directory by overriding the `golden_master` fixture in a `conftest.py`:
+
+```python
+import pytest
+
+from pytest_remaster import Comparison, whitespace_normalizer
+
+
+@pytest.fixture
+def golden_master(golden_master):
+    golden_master.comparison = Comparison(normalizers=[whitespace_normalizer])
+    return golden_master
+```
+
+Every `check()`, `check_all()`, `check_each()` and `golden_case_test()` below that file
+now ignores whitespace. A `comparison=` on one call replaces the one of the fixture for
+that call, so `comparison=Comparison()` is how one file goes back to strict equality.
+
+### Numeric tolerance
 
 When outputs contain floats, exact string comparison churns the golden files on every
-solver/float noise. Replace string equality with a comparison on deserialized values:
+solver/float noise. Replace string equality with a comparison on deserialized values,
+described by a `Comparison`:
 
 - `serializer` still controls what is written to the golden file (e.g. fixed `%.6g`
   precision, human-reviewable);
@@ -320,9 +362,12 @@ with `fnmatch` patterns, recursing through mappings and sequences (e.g. column �
 series), reporting every value beyond tolerance:
 
 ```python
-from pytest_remaster import GoldenMaster, tolerance_matcher
+from pytest_remaster import Comparison, GoldenMaster, tolerance_matcher
 
-MATCHER = tolerance_matcher({"hz": 1e-3, "*_kw": 0.5, "*_kvar": 1.0, "soc_pct": 0.1})
+TOLERANCES = {"hz": 1e-3, "*_kw": 0.5, "*_kvar": 1.0, "soc_pct": 0.1}
+JSON_COMPARISON = Comparison(
+    deserializer=json.loads, matcher=tolerance_matcher(TOLERANCES), roundtrip=True
+)
 
 
 def test_metrics(golden_master: GoldenMaster) -> None:
@@ -331,11 +376,13 @@ def test_metrics(golden_master: GoldenMaster) -> None:
         metrics,
         Path(__file__).parent / "goldens" / "nominal.metrics.json",
         serializer=json_serializer(),  # indent=2, sort_keys=True
-        deserializer=json.loads,
-        matcher=MATCHER,
-        roundtrip=True,
+        comparison=JSON_COMPARISON,
     )
 ```
+
+A `Comparison` never changes once built, so name it once and reuse it: in every test of
+the file, in an `Output`, or from another test file with an import. The examples below
+reuse `JSON_COMPARISON`.
 
 Keys resolve exact-match first, then `fnmatch` patterns in declaration order, then
 `default` (0.0 — exact). A table value is an absolute tolerance, or a
@@ -359,9 +406,9 @@ needed to absorb the write→parse rounding of the golden file):
   the raw value, so both sides carry the storage precision and a reported failure can be
   reproduced from the committed golden plus the printed actual alone.
 
-`matcher` is mutually exclusive with `normalizer` (they are alternative comparison
-strategies), `deserializer` requires `matcher`, and `roundtrip` requires both. All are
-also accepted by `check_all()` and `check_each()`.
+`matcher` is mutually exclusive with `normalizers` (they are alternative comparison
+strategies), `deserializer` requires `matcher`, and `roundtrip` requires both: a
+`Comparison` that breaks one of these rules raises `ValueError` where it is written.
 
 ### DataFrame goldens with the `pandas` extra
 
@@ -370,15 +417,19 @@ numeric consumer otherwise rewrites — CSV at fixed precision out, column → s
 mapping back in (the shape `tolerance_matcher` recurses natively):
 
 ```python
-from pytest_remaster import dataframe_deserializer, dataframe_serializer
+from pytest_remaster import Comparison, dataframe_deserializer, dataframe_serializer
+
+CSV_COMPARISON = Comparison(
+    deserializer=dataframe_deserializer(),  # read_csv → to_dict("list")
+    matcher=tolerance_matcher(TOLERANCES),
+    roundtrip=True,
+)
 
 golden_master.check(
     df,  # pandas DataFrame
     golden_dir / "nominal.csv",
     serializer=dataframe_serializer(),  # to_csv, float_format="%.6g"
-    deserializer=dataframe_deserializer(),  # read_csv → to_dict("list")
-    matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
-    roundtrip=True,
+    comparison=CSV_COMPARISON,
 )
 ```
 
@@ -426,26 +477,22 @@ golden_master.check_each(
         ".csv": Output(
             lambda r: r.df,
             serializer=dataframe_serializer(),
-            deserializer=dataframe_deserializer(),
-            matcher=tolerance_matcher(TOLERANCES),
-            roundtrip=True,
+            comparison=CSV_COMPARISON,
             name=lambda case: f"{case.input.name}.csv",  # default: expected.csv
         ),
         ".metrics.json": Output(
             lambda r: r.metrics,
             serializer=json_serializer(),
-            deserializer=json.loads,
-            matcher=tolerance_matcher(TOLERANCES),
-            roundtrip=True,
+            comparison=JSON_COMPARISON,
         ),
         ".stdout": lambda r: r.out,  # bare callables still work
     },
 )
 ```
 
-`serializer` and `name` fall back individually to the shared keyword arguments. The
-comparison fields (`normalizer`, `deserializer`, `matcher`, `roundtrip`) inherit as a
-unit: an `Output` that sets any of them replaces the shared comparison entirely.
+`serializer`, `comparison` and `name` each fall back to the shared keyword argument when
+left out. A `Comparison` is one decision: an `Output` with its own never mixes it with
+the shared one.
 
 ### Ready-made scenario tests with `golden_case_test`
 
@@ -462,17 +509,13 @@ test_scenarios = golden_case_test(
         ".csv": Output(
             lambda r: r.df,
             serializer=dataframe_serializer(),
-            deserializer=dataframe_deserializer(),
-            matcher=tolerance_matcher(TOLERANCES),
-            roundtrip=True,
+            comparison=CSV_COMPARISON,
             name=lambda case: f"{case.input.name}.csv",
         ),
         ".metrics.json": Output(
             lambda r: r.metrics,
             serializer=json_serializer(),
-            deserializer=json.loads,
-            matcher=tolerance_matcher(TOLERANCES),
-            roundtrip=True,
+            comparison=JSON_COMPARISON,
         ),
     },
 )

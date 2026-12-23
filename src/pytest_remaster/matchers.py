@@ -262,8 +262,10 @@ def tolerance_matcher(
             metrics,
             expected_path,
             serializer=json.dumps,
-            deserializer=json.loads,
-            matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
+            comparison=Comparison(
+                deserializer=json.loads,
+                matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
+            ),
         )
 
     On mismatch the matcher raises :class:`AssertionError` listing every

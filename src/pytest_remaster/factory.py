@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from pytest_remaster.comparison import Comparison
 from pytest_remaster.discovery import CaseData, discover_test_cases
 from pytest_remaster.golden_master import GoldenMaster, Output
 
@@ -19,10 +20,7 @@ def golden_case_test(
     *,
     extractors: Mapping[str, Callable[[Any], Any] | Output],
     serializer: Callable[[Any], str] = str,
-    normalizer: Callable[[str], str] | None = None,
-    deserializer: Callable[[str], Any] | None = None,
-    matcher: Callable[[Any, Any], bool] | None = None,
-    roundtrip: bool = False,
+    comparison: Comparison | None = None,
 ) -> Callable[[CaseData, GoldenMaster], None]:
     """Build a parametrized golden-master test over case directories.
 
@@ -35,9 +33,11 @@ def golden_case_test(
                 ".csv": Output(
                     lambda r: r.df,
                     serializer=dataframe_serializer(),
-                    deserializer=dataframe_deserializer(),
-                    matcher=tolerance_matcher(TOLERANCES),
-                    roundtrip=True,
+                    comparison=Comparison(
+                        deserializer=dataframe_deserializer(),
+                        matcher=tolerance_matcher(TOLERANCES),
+                        roundtrip=True,
+                    ),
                     name=lambda case: f"{case.input.name}.csv",
                 ),
             },
@@ -54,9 +54,9 @@ def golden_case_test(
     directory with no entry in the runner's result fails with the list
     of names the runner did produce.
 
-    The shared keyword arguments (*serializer*, *normalizer*,
-    *deserializer*, *matcher*, *roundtrip*) are defaults for the
-    extractors, exactly as in :meth:`GoldenMaster.check_each`.
+    *serializer* and *comparison* are defaults for the extractors,
+    exactly as in :meth:`GoldenMaster.check_each`. Without *comparison*,
+    the one of the ``golden_master`` fixture applies.
     """
     cases_dir = Path(cases_dir)
     cached_runner = functools.cache(runner)
@@ -76,15 +76,8 @@ def golden_case_test(
                 case,
                 runner=lambda c: results[c.input.name],
                 extractors=extractors,
-                # Forwarding the comparison arguments is one statement, not a
-                # copy: https://github.com/pylint-dev/pylint/issues/7920
-                # pylint: disable=duplicate-code
                 serializer=serializer,
-                normalizer=normalizer,
-                deserializer=deserializer,
-                matcher=matcher,
-                roundtrip=roundtrip,
-                # pylint: enable=duplicate-code
+                comparison=comparison,
             )
 
     return test_golden_case
