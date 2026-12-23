@@ -296,17 +296,80 @@ def inline_value(value: str, line: InlineLine) -> str:
     return value
 
 
+Matcher = Callable[[str, Any], bool]
+
+
+def _refusal(matcher: Matcher, expected: str, value: Any) -> str | None:
+    """Return why *matcher* refuses *expected* for *value*, None if it accepts."""
+    try:
+        accepted = matcher(expected, value)
+    except AssertionError as refusal:
+        return str(refusal)
+    return None if accepted else ""
+
+
+def _matched_change(
+    matcher: Matcher,
+    serializer: Callable[[Any], str],
+    line: InlineLine,
+    label: str,
+    value: Any,
+) -> tuple[str, str, str] | None:
+    """Return the change of one comment read by *matcher*, None if it matches.
+
+    The comment is matched first: one that still matches, the usual case,
+    costs no serialization. An empty comment is a value to fill in, never
+    one to match.
+    """
+    expected = line.expected[label]
+    if (reason := _refusal(matcher, expected, value) if expected else "") is None:
+        return None
+    actual = inline_value(serializer(value), line)
+    if _refusal(matcher, actual, value) is not None:
+        # Written as it is, the comment would fail the next run.
+        msg = (
+            f"{line.path}:{line.lineno}: {label}: the serializer writes"
+            f" {actual!r}, which the matcher refuses for this very value"
+        )
+        raise ValueError(msg)
+    return expected, actual, reason
+
+
 def inline_changes(
     lines: Iterator[InlineLine],
     extractors: Extractors,
     runner: Callable[[InlineLine], Any] | None,
     serializer: Callable[[Any], str],
-) -> dict[tuple[int, str], tuple[str, str]]:
-    """Return the expected and actual values that differ, by line and label."""
+    matcher: Matcher | None = None,
+) -> dict[tuple[int, str], tuple[str, str, str]]:
+    """Return what differs, by line and label.
+
+    For each: the expected text, the actual one, and why the *matcher*
+    refused the expected text (empty without a matcher, or when it only
+    answered no).
+    """
     changed = {}
     for line in lines:
         for label, value in inline_actuals(extractors, runner, line):
-            expected = line.expected[label]
-            if (actual := inline_value(serializer(value), line)) != expected:
-                changed[line.lineno, label] = (expected, actual)
+            if matcher is not None:
+                change = _matched_change(matcher, serializer, line, label, value)
+            elif (actual := inline_value(serializer(value), line)) != (
+                expected := line.expected[label]
+            ):
+                change = (expected, actual, "")
+            else:
+                change = None
+            if change is not None:
+                changed[line.lineno, label] = change
     return changed
+
+
+def inline_mismatches(
+    path: Path, changed: Mapping[tuple[int, str], tuple[str, str, str]]
+) -> list[str]:
+    """Describe every change of *path*, one line each."""
+    return [
+        f"{path}:{lineno}: {label}: expected {expected!r}, got {actual!r}"
+        + (f" ({reason})" if reason else "")
+        for (lineno, label), (expected, actual, reason) in changed.items()
+    ]

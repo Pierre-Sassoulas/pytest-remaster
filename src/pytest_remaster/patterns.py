@@ -1,0 +1,350 @@
+"""Structural patterns: expectations written like a ``case`` of ``match``."""
+
+from __future__ import annotations
+
+import ast
+import builtins as builtins_module
+import copy
+import dataclasses
+import enum
+import math
+import types
+from collections.abc import Callable, Mapping
+from typing import Any
+
+# The text of a pattern is only ever parsed inside ``_PARSED``, never run:
+# the pattern node, once checked, is moved into the fixed code of ``_RUN``.
+_PARSED = "match _:\n    case {pattern}:\n        pass\n"
+_RUN = """\
+def __matches__(__subject__):
+    match __subject__:
+        case _:
+            return True
+    return False
+"""
+_NUMBERS = (int, float, complex)
+# Everything a pattern is made of. No call, no f-string, no operator on
+# names: a node of any other type is refused, whatever the grammar allows.
+_PATTERN_NODES = (
+    ast.MatchValue,
+    ast.MatchSingleton,
+    ast.MatchSequence,
+    ast.MatchMapping,
+    ast.MatchClass,
+    ast.MatchStar,
+    ast.MatchAs,
+    ast.MatchOr,
+    ast.Constant,
+    ast.Name,
+    ast.Attribute,
+    ast.UnaryOp,
+    ast.BinOp,
+    ast.USub,
+    ast.Add,
+    ast.Sub,
+    ast.Load,
+)
+
+
+def _is_literal_number(node: ast.AST) -> bool:
+    """Whether *node* is a number literal, with or without a minus sign."""
+    if isinstance(node, ast.UnaryOp):
+        node = node.operand
+    return (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, _NUMBERS)
+        and not isinstance(node.value, bool)
+    )
+
+
+def _capture(node: ast.AST) -> str | None:
+    """Return the name *node* would bind, if any."""
+    if isinstance(node, (ast.MatchAs, ast.MatchStar)):
+        return node.name
+    return node.rest if isinstance(node, ast.MatchMapping) else None
+
+
+def _refused(node: ast.AST) -> str | None:
+    """Return why *node* cannot be part of a pattern, None when it can."""
+    reason = None
+    name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
+    if not isinstance(node, _PATTERN_NODES):
+        reason = f"not a pattern: {type(node).__name__} is not allowed"
+    elif isinstance(node, ast.Constant) and not isinstance(
+        node.value, (*_NUMBERS, str, bytes)
+    ):
+        reason = f"not a pattern: {node.value!r} is not allowed"
+    elif isinstance(node, ast.UnaryOp) and not _is_literal_number(node.operand):
+        reason = "not a pattern: a minus sign goes before a number"
+    elif isinstance(node, ast.BinOp) and not (
+        _is_literal_number(node.left) and _is_literal_number(node.right)
+    ):
+        reason = "not a pattern: + and - only build a complex number"
+    elif name.startswith("__"):
+        reason = f"not a pattern: the name {name!r} is not allowed"
+    elif (name := _capture(node)) is not None:
+        reason = (
+            f"the bare name {name!r} would match anything:"
+            " write a value with a dot or a class with (), or _ for anything"
+        )
+    return reason
+
+
+def _parse_pattern(text: str) -> ast.pattern:
+    """Return *text* parsed as one pattern, made of allowed nodes only."""
+    try:
+        tree = ast.parse(_PARSED.format(pattern=text))
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+        reason = getattr(error, "msg", None) or str(error) or type(error).__name__
+        raise AssertionError(f"not a pattern: {reason}") from None
+    match tree.body:
+        case [ast.Match(cases=[ast.match_case(guard=None, body=[ast.Pass()]) as case])]:
+            pattern = case.pattern
+        case _:
+            msg = "not a pattern: it must be a single pattern, without guard"
+            raise AssertionError(msg)
+    for node in ast.walk(pattern):
+        if (reason := _refused(node)) is not None:
+            raise AssertionError(reason)
+    return pattern
+
+
+_RUN_TREE = ast.parse(_RUN)
+
+
+def _run_tree(pattern: ast.pattern) -> ast.Module:
+    """Return the code of ``_RUN`` with *pattern* as its only case.
+
+    The parsed code is shared and never changed: only the nodes on the way
+    down to the pattern are copied.
+    """
+    module = copy.copy(_RUN_TREE)
+    function = copy.copy(module.body[0])
+    assert isinstance(function, ast.FunctionDef)
+    statement = copy.copy(function.body[0])
+    assert isinstance(statement, ast.Match)
+    case = copy.copy(statement.cases[0])
+    case.pattern = pattern
+    statement.cases = [case]
+    function.body = [statement, *function.body[1:]]
+    module.body = [function]
+    return module
+
+
+def _compile_pattern(text: str, scope: dict[str, Any]) -> Callable[[Any], bool]:
+    """Return the function matching a subject against the pattern *text*.
+
+    *scope* holds the globals of the function: the names a pattern can use.
+    """
+    try:
+        code = compile(_run_tree(_parse_pattern(text)), "<pattern>", "exec")
+    except (SyntaxError, ValueError, RecursionError) as error:
+        raise AssertionError(f"not a pattern: {error}") from None
+    exec(code, scope)  # noqa: S102  # pylint: disable=exec-used
+    matches: Callable[[Any], bool] = scope["__matches__"]
+    return matches
+
+
+def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
+    """Return a matcher reading the expected text as a ``case`` pattern.
+
+    For :meth:`GoldenMaster.check_inline`: the comment holds what would
+    follow ``case`` in a ``match`` statement, and says as much or as
+    little as needed about the actual value::
+
+        cat = Cat("Felix")  # animal: Cat(name="Felix")
+        kittens = cat.kittens()  # animal: [Cat(), Cat(), *_]
+
+    ::
+
+        golden_master.check_inline(
+            path,
+            {"animal": animal},
+            serializer=repr,
+            matcher=pattern_matcher({"Cat": Cat}),
+        )
+
+    A pattern that matches is left alone by remaster; one that does not
+    is rewritten with the serializer, which should write a pattern too.
+
+    Args:
+        namespace: The names the patterns can use, usually classes
+            (``{"Cat": Cat}``) and modules for values with a dot
+            (``{"Color": Color}`` for ``Color.RED``).
+
+    A pattern cannot bind names (``case cat:`` would match anything) and
+    cannot have a guard. A text that is not a valid pattern, or uses an
+    unknown name, does not match: the failure says why.
+
+    The text of a comment is never run as code. It is parsed, and refused
+    unless it is one pattern made of literals, names and the pattern
+    forms, without any call, f-string or name starting with ``__``. Its
+    names are looked up in *namespace* only: the builtins are not there
+    (``int()`` needs ``{"int": int}``). Matching reads attributes of the
+    value and of the *namespace* objects, and compares them: nothing more.
+
+    """
+    compiled: dict[str, Callable[[Any], bool]] = {}
+    # The names of the caller and nothing else: no builtins. One copy for
+    # every pattern: copying a large namespace per comment would cost more
+    # than compiling it.
+    scope: dict[str, Any] = {**namespace, "__builtins__": {}}
+
+    def matcher(expected: str, actual: Any) -> bool:
+        if (matches := compiled.get(expected)) is None:
+            matches = compiled[expected] = _compile_pattern(expected, scope)
+        try:
+            return matches(actual)
+        except (NameError, AttributeError, TypeError) as error:
+            # An unknown name, or a class that does not take these arguments.
+            raise AssertionError(f"not a usable pattern: {error}") from None
+
+    return matcher
+
+
+def pattern_namespace(
+    *modules: types.ModuleType, builtins: bool = True, **names: Any
+) -> dict[str, Any]:
+    """Return the names patterns can use, for :func:`pattern_matcher`.
+
+    Args:
+        *modules: Every public class defined in the package of one of these
+            modules, and found in it, gets its own name. A later module
+            wins when two classes share a name.
+        builtins: Add the builtin classes (``int``, ``ValueError``...),
+            with ``NoneType``, ``EllipsisType`` and ``NotImplementedType``.
+        **names: More names, as they are: a class under another name, or
+            a module or an enum for values with a dot (``Color.RED``).
+
+    """
+    namespace: dict[str, Any] = {}
+    if builtins:
+        namespace |= {
+            name: item
+            for name, item in vars(builtins_module).items()
+            if isinstance(item, type) and not name.startswith("_")
+        }
+        # Their own ``__name__`` is not always the one ``types`` gives them.
+        namespace["NoneType"] = types.NoneType
+        namespace["EllipsisType"] = types.EllipsisType
+        namespace["NotImplementedType"] = types.NotImplementedType
+    for module in modules:
+        package = module.__name__.split(".", maxsplit=1)[0]
+        namespace |= {
+            name: item
+            for name, item in vars(module).items()
+            if isinstance(item, type)
+            and not name.startswith("_")
+            and item.__module__.split(".", maxsplit=1)[0] == package
+        }
+    return namespace | names
+
+
+_LITERALS = (str, bytes, int, float, complex)
+Custom = Callable[[Any, Callable[[Any], str]], "str | None"]
+
+
+class _PatternWriter:
+    """Write the pattern describing a value, with the names of a namespace."""
+
+    def __init__(self, namespace: Mapping[str, Any], custom: Custom | None) -> None:
+        self._custom = custom
+        # The first name of a class is the one written.
+        self._names: dict[type, str] = {}
+        for name, item in namespace.items():
+            if isinstance(item, type) and not name.startswith("__"):
+                self._names.setdefault(item, name)
+
+    def class_name(self, value: object) -> str:
+        """Return the name of the closest class of *value* a pattern can use."""
+        for cls in type(value).__mro__:
+            if (name := self._names.get(cls)) is not None:
+                return name
+        msg = (
+            f"no pattern for {value!r}: neither {type(value).__name__}"
+            " nor one of its base classes is in the namespace"
+        )
+        raise ValueError(msg)
+
+    def _literal(self, value: object) -> str | None:
+        """Return the literal or value pattern of *value*, if it has one."""
+        if isinstance(value, enum.Enum):
+            named = value.name is not None and type(value) in self._names
+            return f"{self._names[type(value)]}.{value.name}" if named else None
+        if value is None or isinstance(value, bool):
+            return repr(value)
+        if type(value) not in _LITERALS:
+            return None  # a subclass may not print as a literal
+        if isinstance(value, (float, complex)) and not math.isfinite(abs(value)):
+            return None  # ``nan`` and ``inf`` alone would be names
+        return repr(value)
+
+    def _mapping(self, value: Mapping[Any, Any]) -> str | None:
+        keys = [self._literal(key) for key in value]
+        if None in keys:
+            return None
+        items = zip(keys, value.values(), strict=True)
+        return "{" + ", ".join(f"{key}: {self(item)}" for key, item in items) + "}"
+
+    def _plain(self, value: Any) -> str | None:
+        """Return the pattern of a literal, a sequence or a mapping."""
+        if isinstance(value, (list, tuple)):
+            return "[" + ", ".join(self(item) for item in value) + "]"
+        if isinstance(value, dict):
+            return self._mapping(value)
+        return self._literal(value)
+
+    def __call__(self, value: Any) -> str:
+        """Return the pattern describing *value*."""
+        if self._custom is not None and (own := self._custom(value, self)) is not None:
+            return own
+        if (pattern := self._plain(value)) is not None:
+            return pattern
+        keywords = ""
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            keywords = ", ".join(
+                f"{field.name}={self(getattr(value, field.name))}"
+                for field in dataclasses.fields(value)
+                if field.repr
+            )
+        return f"{self.class_name(value)}({keywords})"
+
+
+def pattern_serializer(
+    namespace: Mapping[str, Any], custom: Custom | None = None
+) -> Callable[[Any], str]:
+    """Return a serializer writing a value as a ``case`` pattern.
+
+    What remaster writes in a comment read by :func:`pattern_matcher`,
+    given the same *namespace*::
+
+        Fruit(name='apple', size=5)
+        [Color.RED, 3, None]
+        {'apple': Fruit(name='apple', size=5)}
+        ValueError()
+
+    - ``None``, booleans, numbers, text and bytes are written as they are,
+      a member of an enum of the namespace with its name;
+    - a list or a tuple with every item, a dict with every key and value
+      (a mapping pattern still matches when the value has more keys);
+    - an instance of a dataclass with its fields;
+    - anything else as its class, or the closest base class the namespace
+      has, without anything about its content: ``ValueError()``, ``set()``.
+
+    ``repr`` is not a safe choice: ``nan`` or ``Ellipsis`` would be a bare
+    name, which :func:`pattern_matcher` refuses.
+
+    Args:
+        namespace: The names the patterns can use. See
+            :func:`pattern_namespace`.
+        custom: ``custom(value, serialize) -> str | None``, asked first
+            for every value: the pattern of a value of your own types, or
+            None to leave it to the rules above. ``serialize`` writes the
+            pattern of a part of the value.
+
+    Raises:
+        ValueError: A value has no class in the namespace to be written
+            with (when called).
+
+    """
+    return _PatternWriter(namespace, custom)

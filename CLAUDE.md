@@ -14,6 +14,8 @@ regeneration.
 - `src/pytest_remaster/inline.py` — `InlineLine`, parsing and rewriting of
   `# key: value` expectation comments
 - `src/pytest_remaster/matchers.py` — `tolerance_matcher`
+- `src/pytest_remaster/patterns.py` — `pattern_matcher`, `pattern_serializer`,
+  `pattern_namespace`
 - `src/pytest_remaster/pandas_io.py` — `dataframe_serializer`, `dataframe_deserializer`
   (requires the `pandas` extra; lazily exported via `__getattr__` in `__init__.py` so
   the core package stays stdlib-pure)
@@ -30,6 +32,7 @@ regeneration.
 - `tests/test_factory.py` — Tests for golden_case_test (via pytester)
 - `tests/test_output_spec.py` — Tests for the Output spec in check_each (via pytester)
 - `tests/test_inline.py` — Tests for check_inline (via pytester)
+- `tests/test_inline_matcher.py` — Tests for check_inline(matcher=) and pattern_matcher
 - `tests/test_placeholders.py` — Tests for placeholders= (via pytester)
 - `tests/test_pandas_io.py` — Tests for pandas helpers (importorskip pandas)
 - `tests/test_tolerance_matcher.py` — Tests for tolerance_matcher (direct calls; it is a
@@ -67,8 +70,25 @@ regeneration.
       nor rewritten
     - `# +1: key: value` — the comment is about another line (`+n`/`-n` relative, bare
       number absolute), as in pylint's functional tests
+    - `matcher=` — `matcher(expected_text, actual_value) -> bool`: a comment that still
+      describes the value is kept, even under remaster; otherwise it is rewritten with
+      the serializer. May raise AssertionError to say why. Not called for an empty
+      comment. Matched before serializing: a green run never calls the serializer. What
+      the serializer writes must match too, else ValueError
   - `placeholders={"name": value}` — on every check method: a machine-dependent value is
     written as `{{ name }}` and read back as the current value (longest value first)
+- `pattern_matcher(namespace)` — matcher for `check_inline`: the comment is a `case`
+  pattern of a `match` statement, evaluated with the names of `namespace`; no capture
+  (bare name), no guard. The text is never compiled as written: it is parsed, every node
+  is checked against a whitelist (`_PATTERN_NODES`, `_refused`), then the pattern node
+  alone is moved into fixed code run without builtins. Keep it that way: a new node type
+  must be argued for, and `test_pattern_matcher_never_runs_what_a_pattern_says` gets a
+  case
+- `pattern_serializer(namespace, custom=)` — serializer writing a value as a pattern:
+  literals, sequences, mappings, enum members, dataclasses in full; anything else as its
+  closest class of the namespace; `custom(value, serialize)` first, for own types
+- `pattern_namespace(*modules, builtins=True, **names)` — builtin classes + public
+  classes defined in the package of each module + extra names
 - `Output` — per-suffix spec for `check_each()`: extract + own
   serializer/normalizer/deserializer/matcher/roundtrip + `name` override (str or
   callable receiving CaseData); comparison fields override the shared kwargs as a unit
