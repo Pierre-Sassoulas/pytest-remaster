@@ -18,7 +18,7 @@ regeneration.
   `# key: value` expectation comments
 - `src/pytest_remaster/matchers.py` — `tolerance_matcher`
 - `src/pytest_remaster/patterns.py` — `pattern_matcher`, `pattern_serializer`,
-  `pattern_namespace`
+  `pattern_namespace`, `any_order`
 - `src/pytest_remaster/pandas_io.py` — `dataframe_serializer`, `dataframe_deserializer`
   (requires the `pandas` extra; lazily exported via `__getattr__` in `__init__.py` so
   the core package stays stdlib-pure)
@@ -103,6 +103,8 @@ regeneration.
   - a mismatch raises AssertionError naming the first part that differs
     (`fruits[1].color: expected 'green', got 'yellow'`); parts are only looked at once
     the whole pattern failed, so a green run costs one `match`
+- `any_order(values)` — list that `pattern_matcher` matches in any order (one item per
+  pattern) and `pattern_serializer` writes sorted by text
 - `pattern_serializer(namespace, custom=)` — serializer writing a value as a pattern:
   literals, sequences, mappings, enum members, dataclasses in full; anything else as its
   closest class of the namespace; `custom(value, serialize)` first, for own types

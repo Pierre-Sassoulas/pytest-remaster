@@ -265,6 +265,20 @@ fruits.txt:1: fruit: size: expected 4, got 5
   got:      Fruit(name='apple', size=5)
 ```
 
+A list is matched in order. When the order means nothing, as for a set, return
+`any_order(...)`:
+
+```python
+from pytest_remaster import any_order
+
+
+def basket(line: InlineLine) -> list[str]:
+    return any_order({"apple", "banana"})
+```
+
+The comment stays a plain list, and `['apple', 'banana']` matches whichever fruit comes
+first. `--remaster` writes the list sorted.
+
 - `pattern_namespace(*modules, **names)` gathers the builtin classes (`int`,
   `ValueError`), the classes of the modules you give, and your own names.
 - `pattern_serializer(names, custom=)` writes numbers, text, lists, dicts, enum members

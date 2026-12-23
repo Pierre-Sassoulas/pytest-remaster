@@ -19,6 +19,7 @@ from pytest_remaster.inline import InlineLine
 from pytest_remaster.matchers import Tolerance, ToleranceSpec, tolerance_matcher
 from pytest_remaster.patching import PatchRegistry
 from pytest_remaster.patterns import (
+    any_order,
     pattern_matcher,
     pattern_namespace,
     pattern_serializer,
@@ -41,6 +42,7 @@ __all__ = [
     "PatchRegistry",
     "Tolerance",
     "ToleranceSpec",
+    "any_order",
     "dataframe_deserializer",  # pylint: disable=undefined-all-variable
     "dataframe_serializer",  # pylint: disable=undefined-all-variable
     "discover_test_cases",

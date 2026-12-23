@@ -13,6 +13,7 @@ import pytest
 
 import pytest_remaster
 from pytest_remaster import (
+    any_order,
     pattern_matcher,
     pattern_namespace,
     pattern_serializer,
@@ -417,3 +418,44 @@ def test_pattern_matcher_names_the_part_that_differs(
 ) -> None:
     """The first part that does not match is given with its path."""
     assert _reason(pattern, value) == reason
+
+
+@pytest.mark.parametrize(
+    ("pattern", "values", "reason"),
+    [
+        ("[1, 2, 3]", [3, 1, 2], None),
+        ("[1, *_]", [3, 2, 1], None),
+        ("[]", [], None),
+        # The wide pattern must leave the only 1 to the narrow one.
+        ("[int(), 1]", [1, 2], None),
+        ("[int(), 1 | 2, 1]", [1, 2, 3], None),
+        ("[1, 1]", [1, 2], "[1]: expected 1, got 2"),
+        ("[1, 2]", [2, 3], "[1]: expected 1, got 3"),
+        ("[1, 2]", [3, 4], "no item left for 1"),
+        ("[1, 2]", [2], "expected 2 items, got 1"),
+        (
+            "[Cat('A'), Cat('B')]",
+            [Cat("B"), Cat("C")],
+            "[1].name: expected 'A', got 'C'",
+        ),
+    ],
+)
+def test_any_order(pattern: str, values: list[object], reason: str | None) -> None:
+    """Each pattern needs an item of its own, wherever it is."""
+    assert _reason(pattern, any_order(values)) == reason
+
+
+def test_any_order_inside_a_value() -> None:
+    """The order is free where any_order is, and only there."""
+    pattern = "{'pets': [1, 2] | None}"
+    assert _reason(pattern, {"pets": any_order([2, 1])}) is None
+    assert _reason(pattern, {"pets": [2, 1]})
+    assert _reason("[[1, 2], [3, 4]]", any_order([[3, 4], [1, 2]])) is None
+    assert _reason("[[1, 2], [3, 4]]", any_order([[4, 3], [1, 2]]))
+
+
+def test_any_order_is_written_sorted() -> None:
+    """The text does not depend on the order of the values."""
+    serialize = pattern_serializer(NAMESPACE)
+    assert serialize(any_order(["kiwi", "apple"])) == "['apple', 'kiwi']"
+    assert serialize(["kiwi", "apple"]) == "['kiwi', 'apple']"

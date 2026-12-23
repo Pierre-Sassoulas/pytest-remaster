@@ -9,8 +9,10 @@ import dataclasses
 import enum
 import math
 import types
-from collections.abc import Callable, Iterator, Mapping
-from typing import Any
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from typing import Any, TypeVar
+
+_T = TypeVar("_T")
 
 # The text of a pattern is only ever parsed inside ``_PARSED``, never run:
 # the pattern node, once checked, is moved into the fixed code of ``_RUN``.
@@ -131,6 +133,28 @@ def _run_tree(pattern: ast.pattern) -> ast.Module:
     return module
 
 
+class _AnyOrder(list[_T]):
+    """A list whose order means nothing, see :func:`any_order`."""
+
+
+def any_order(values: Iterable[_T]) -> list[_T]:
+    """Return *values* as a list that patterns match in any order.
+
+    For values without a stable order (a set, results gathered from
+    several sources), given to :func:`pattern_matcher`::
+
+        def fruits(line):
+            return any_order(basket(line))
+
+    The comment stays a plain list, ``[Fruit('apple'), Fruit('banana')]``:
+    each pattern needs an item of its own, wherever it is, and ``*_``
+    allows more items. It also works deeper in the value, as an attribute
+    or an item. :func:`pattern_serializer` writes the items sorted by
+    their text, so what remaster writes does not depend on the order.
+    """
+    return _AnyOrder(values)
+
+
 def _is_sequence(value: object) -> bool:
     """Whether a sequence pattern can match *value*."""
     match value:
@@ -176,7 +200,9 @@ class _Pattern:
     The whole pattern is tried first, as one ``match`` statement: that is
     all a match costs. Only when it fails are its parts tried one by one,
     to find the first that does not match. Every part is still judged by a
-    ``match`` statement.
+    ``match`` statement, except the items of :func:`any_order`, which none
+    can express: a list that only matches in another order is accepted
+    there.
     """
 
     def __init__(self, text: str, scope: dict[str, Any]) -> None:
@@ -230,10 +256,53 @@ class _Pattern:
             return path, lambda: f"expected {ast.unparse(node)}, got {value!r}"
         if not self._matches(node, shell=True)(value):
             return path, lambda: self._wrong_shape(node, value)
+        if isinstance(node, ast.MatchSequence) and isinstance(value, _AnyOrder):
+            return self._unordered_mismatch(node, value, path)
         for step, part, item in self._parts(node, value):
             if (mismatch := self.mismatch(part, item, path + step)) is not None:
                 return mismatch
         return None
+
+    def _unordered_mismatch(
+        self, node: ast.MatchSequence, items: list[Any], path: str
+    ) -> _Mismatch | None:
+        """Give each pattern of *node* an item of its own, in any order.
+
+        A pattern may take the item of another one that can move to a
+        different item: ``[Fruit(), Fruit('apple')]`` matches whichever
+        fruit comes first.
+        """
+        patterns = [
+            part for part in node.patterns if not isinstance(part, ast.MatchStar)
+        ]
+        fits = [
+            [
+                index
+                for index, item in enumerate(items)
+                if self.mismatch(pattern, item, "") is None
+            ]
+            for pattern in patterns
+        ]
+        owners: dict[int, int] = {}
+
+        def settle(pattern: int, tried: set[int]) -> bool:
+            for index in fits[pattern]:
+                if index in tried:
+                    continue
+                tried.add(index)
+                if index not in owners or settle(owners[index], tried):
+                    owners[index] = pattern
+                    return True
+            return False
+
+        if not (lost := [n for n in range(len(patterns)) if not settle(n, set())]):
+            return None
+        pattern = patterns[lost[0]]
+        spare = [index for index in range(len(items)) if index not in owners]
+        if len(lost) == len(spare) == 1:
+            # Everything else is paired: these two were meant for each other.
+            return self.mismatch(pattern, items[spare[0]], f"{path}[{spare[0]}]")
+        return path, lambda: f"no item left for {ast.unparse(pattern)}"
 
     def _parts(
         self, node: ast.pattern, value: Any
@@ -351,6 +420,9 @@ def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
     part that differs, ``fruits[1].color: expected 'green', got 'yellow'``.
     It returns False when that would be the whole value.
 
+    A list is matched in order, unless the value comes from
+    :func:`any_order`.
+
     The text of a comment is never run as code. It is parsed, and refused
     unless it is one pattern made of literals, names and the pattern
     forms, without any call, f-string or name starting with ``__``. Its
@@ -464,7 +536,10 @@ class _PatternWriter:
     def _plain(self, value: Any) -> str | None:
         """Return the pattern of a literal, a sequence or a mapping."""
         if isinstance(value, (list, tuple)):
-            return "[" + ", ".join(self(item) for item in value) + "]"
+            items = [self(item) for item in value]
+            if isinstance(value, _AnyOrder):
+                items.sort()
+            return "[" + ", ".join(items) + "]"
         if isinstance(value, dict):
             return self._mapping(value)
         return self._literal(value)
@@ -500,7 +575,8 @@ def pattern_serializer(
 
     - ``None``, booleans, numbers, text and bytes are written as they are,
       a member of an enum of the namespace with its name;
-    - a list or a tuple with every item, a dict with every key and value
+    - a list or a tuple with every item (sorted by their text when it comes
+      from :func:`any_order`), a dict with every key and value
       (a mapping pattern still matches when the value has more keys);
     - an instance of a dataclass with its fields;
     - anything else as its class, or the closest base class the namespace
