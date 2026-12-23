@@ -16,6 +16,9 @@ regeneration.
   list of updated files
 - `src/pytest_remaster/inline.py` — `InlineLine`, parsing and rewriting of
   `# key: value` expectation comments
+- `src/pytest_remaster/placement.py` — `remaster_comments`: what remaster writes for
+  `check_inline`, where each comment goes when `max_width=` is set, and the renumbering
+  of `# +1:` pointers
 - `src/pytest_remaster/matchers.py` — `tolerance_matcher`
 - `src/pytest_remaster/patterns.py` — `pattern_matcher`, `pattern_serializer`,
   `pattern_namespace`, `any_order`
@@ -38,6 +41,7 @@ regeneration.
 - `tests/test_output_spec.py` — Tests for the Output spec in check_each (via pytester)
 - `tests/test_inline.py` — Tests for check_inline (via pytester)
 - `tests/test_inline_matcher.py` — Tests for check_inline(matcher=) and pattern_matcher
+- `tests/test_placement.py` — Tests for check_inline(max_width=) (via pytester)
 - `tests/test_placeholders.py` — Tests for placeholders= (via pytester)
 - `tests/test_pandas_io.py` — Tests for pandas helpers (importorskip pandas)
 - `tests/test_tolerance_matcher.py` — Tests for tolerance_matcher (direct calls; it is a
@@ -86,6 +90,13 @@ regeneration.
       nor rewritten
     - `# +1: key: value` — the comment is about another line (`+n`/`-n` relative, bare
       number absolute), as in pylint's functional tests
+    - `max_width=` — where remaster puts a comment it rewrites: after its code when the
+      line fits, else on a `# +1:` line above; off by default. Matching comments never
+      move, pointers (`+n`, absolute) follow the lines, and a move that would change
+      python code (inside a string, after a backslash) is not made. After a move the
+      file is checked again (`_remaster_inline`) and values that are line numbers are
+      corrected, only if every change is a number following its line (`only_follows`): a
+      runner that parsed the file beforehand gives stale values
     - `matcher=` — `matcher(expected_text, actual_value) -> bool`: a comment that still
       describes the value is kept, even under remaster; otherwise it is rewritten with
       the serializer. May raise AssertionError to say why. Not called for an empty
