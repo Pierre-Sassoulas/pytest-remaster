@@ -47,7 +47,8 @@ def test_mismatch_fails_listing_every_line(pytester: pytest.Pytester) -> None:
         "Mismatch at *sums.txt:",
         "*sums.txt:1: total: expected '6', got '5'",
         "*sums.txt:3: total: expected '9', got '8'",
-        "Run with --remaster to update *sums.txt.",
+        "To update *sums.txt, run:",
+        "pytest --remaster test_mismatch_fails_listing_every_line.py::test_sums",
     ])
     assert sums.read_text() == content
 

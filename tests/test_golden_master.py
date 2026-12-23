@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shlex
+
 import pytest
 
 from tests.helpers import InnerTest
@@ -158,7 +160,92 @@ def test_check_missing_file_no_remaster(inner_test: InnerTest) -> None:
             expected = tmp_path / "expected.txt"
             golden_master.check("new content", expected)
         """).run("--no-remaster", failed=1)
-    result.stdout.fnmatch_lines(["*does not exist*--remaster*"])
+    result.stdout.fnmatch_lines([
+        "*expected.txt does not exist. To create *expected.txt, run:",
+        "pytest --remaster test_check_missing_file_no_remaster.py::test_missing",
+    ])
+
+
+def test_hint_names_the_parameter(inner_test: InnerTest) -> None:
+    """The command of the hint remasters the failing parameter, not the others."""
+    result = inner_test("""
+        import pytest
+
+        @pytest.mark.parametrize("fruit", ["apple", "banana"])
+        def test_fruit(golden_master, tmp_path, fruit):
+            expected = tmp_path / "expected.txt"
+            expected.write_text("apple\\n")
+            golden_master.check(fruit, expected)
+        """).run("--no-remaster", passed=1, failed=1)
+    result.stdout.fnmatch_lines([
+        "To update *expected.txt, run:",
+        "pytest --remaster 'test_hint_names_the_parameter.py::test_fruit[[]banana]'",
+    ])
+
+
+@pytest.mark.parametrize("directory", [".", "orchard"])
+def test_hint_can_be_pasted(
+    inner_test: InnerTest,
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    directory: str,
+) -> None:
+    """The command works where pytest was run, whatever the parameter holds."""
+    pytester.makeini("[pytest]")
+    pytester.path.joinpath("orchard").mkdir()
+    inner = inner_test("""
+        from pathlib import Path
+        import pytest
+
+        @pytest.mark.parametrize("fruit", ["$HOME `kiwi` \\"it's\\""])
+        def test_fruit(golden_master, fruit):
+            golden_master.check(fruit, Path(__file__).parent / "fruit.txt")
+        """)
+    monkeypatch.chdir(pytester.path / directory)
+    result = inner.run("--no-remaster", str(pytester.path), failed=1)
+    command = next(
+        line for line in result.outlines if line.startswith("pytest --remaster ")
+    )
+    inner.run(*shlex.split(command)[1:], passed=1, errors=1)
+    assert pytester.path.joinpath("fruit.txt").exists()
+
+
+def test_mismatch_without_fixture_names_the_option(inner_test: InnerTest) -> None:
+    """A GoldenMaster built by hand does not know its test: no command."""
+    result = inner_test("""
+        from pytest_remaster import GoldenMaster
+
+        def test_by_hand(tmp_path):
+            expected = tmp_path / "expected.txt"
+            expected.write_text("apple\\n")
+            GoldenMaster(remaster=False).check("banana", expected)
+        """).run(failed=1)
+    result.stdout.fnmatch_lines(["Run with --remaster to update *expected.txt."])
+
+
+def test_config_is_deprecated(inner_test: InnerTest) -> None:
+    """The config argument still works, and says what replaces it."""
+    inner_test("""
+        import pytest
+        from pytest_remaster import GoldenMaster
+
+        def test_by_hand(request, tmp_path):
+            with pytest.warns(DeprecationWarning, match="removed in .* 1.0.*request"):
+                golden_master = GoldenMaster(remaster=False, config=request.config)
+            expected = tmp_path / "expected.txt"
+            expected.write_text("apple\\n")
+            golden_master.check("apple", expected)
+        """).run("-W", "error::DeprecationWarning", passed=1)
+
+
+def test_fixture_does_not_use_deprecated_config(inner_test: InnerTest) -> None:
+    """A user of the fixture never sees the deprecation."""
+    inner_test("""
+        def test_fixture(golden_master, tmp_path):
+            expected = tmp_path / "expected.txt"
+            expected.write_text("apple\\n")
+            golden_master.check("apple", expected)
+        """).run("-W", "error::DeprecationWarning", passed=1)
 
 
 def test_check_callable(inner_test: InnerTest) -> None:
