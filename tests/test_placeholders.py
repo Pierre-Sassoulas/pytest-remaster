@@ -72,6 +72,8 @@ def test_matcher_gets_the_current_value(
         import json
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         HERE = Path(__file__).parent
         SEEN = []
 
@@ -84,8 +86,10 @@ def test_matcher_gets_the_current_value(
                 {"dir": str(HERE), "apples": 3},
                 HERE / "expected.json",
                 serializer=json.dumps,
-                deserializer=json.loads,
-                matcher=same,
+                comparison=Comparison(
+                    deserializer=json.loads,
+                    matcher=same,
+                ),
                 placeholders={"here": str(HERE)},
             )
             assert SEEN == [{"dir": str(HERE), "apples": 3}]

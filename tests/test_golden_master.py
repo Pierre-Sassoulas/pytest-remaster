@@ -178,7 +178,7 @@ def test_check_json_normalizer(inner_test: InnerTest) -> None:
     inner_test("""
         import json
         from pathlib import Path
-        from pytest_remaster import json_normalizer
+        from pytest_remaster import Comparison, json_normalizer
 
         def test_json_norm(golden_master, tmp_path):
             # prettier-style: compact, no trailing newline
@@ -186,7 +186,9 @@ def test_check_json_normalizer(inner_test: InnerTest) -> None:
             expected.write_text('{ "b": 2, "a": [1, 2, 3] }\\n')
             # json.dumps style: different formatting, different key order
             actual = json.dumps({"a": [1, 2, 3], "b": 2}, indent=4)
-            golden_master.check(actual, expected, normalizer=json_normalizer)
+            golden_master.check(
+                actual, expected, comparison=Comparison(normalizers=[json_normalizer])
+            )
         """).run("--no-remaster", passed=1)
 
 
@@ -194,7 +196,7 @@ def test_check_whitespace_normalizer(inner_test: InnerTest) -> None:
     """whitespace_normalizer ignores trailing whitespace and line endings."""
     inner_test("""
         from pathlib import Path
-        from pytest_remaster import whitespace_normalizer
+        from pytest_remaster import Comparison, whitespace_normalizer
 
         def test_ws(golden_master, tmp_path):
             expected = tmp_path / "output.txt"
@@ -202,7 +204,7 @@ def test_check_whitespace_normalizer(inner_test: InnerTest) -> None:
             golden_master.check(
                 "hello\\nworld",
                 expected,
-                normalizer=whitespace_normalizer,
+                comparison=Comparison(normalizers=[whitespace_normalizer]),
             )
         """).run("--no-remaster", passed=1)
 
@@ -212,13 +214,17 @@ def test_check_normalizer_explicit(inner_test: InnerTest) -> None:
     inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def test_normalizer(golden_master, tmp_path):
             expected = tmp_path / "output.txt"
             expected.write_text("  HELLO  WORLD  \\n")
             golden_master.check(
                 "hello world",
                 expected,
-                normalizer=lambda s: " ".join(s.lower().split()),
+                comparison=Comparison(
+                    normalizers=[lambda s: " ".join(s.lower().split())]
+                ),
             )
         """).run("--no-remaster", passed=1)
 

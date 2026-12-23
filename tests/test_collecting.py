@@ -58,6 +58,8 @@ def test_collecting_matcher_detail(inner_test: InnerTest) -> None:
     result = inner_test("""
         from pathlib import Path
 
+        from pytest_remaster import Comparison
+
         def explain(actual, expected):
             raise AssertionError(f"golden={expected} actual={actual} tol=0.5")
 
@@ -65,8 +67,9 @@ def test_collecting_matcher_detail(inner_test: InnerTest) -> None:
             (tmp_path / "nominal.txt").write_text("1.0\\n")
             (tmp_path / "degraded.txt").write_text("2.0\\n")
             with golden_master.collecting():
-                golden_master.check(3.0, tmp_path / "nominal.txt", matcher=explain)
-                golden_master.check(4.0, tmp_path / "degraded.txt", matcher=explain)
+                shown = Comparison(matcher=explain)
+                golden_master.check(3.0, tmp_path / "nominal.txt", comparison=shown)
+                golden_master.check(4.0, tmp_path / "degraded.txt", comparison=shown)
         """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines([
         "*golden=1.0 actual=3.0 tol=0.5*",

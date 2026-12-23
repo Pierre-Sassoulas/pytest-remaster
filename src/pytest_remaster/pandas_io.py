@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from pytest_remaster.comparison import Comparison
 from pytest_remaster.golden_master import Output, json_serializer
 
 
@@ -31,9 +32,11 @@ def dataframe_serializer(float_format: str = "%.6g") -> Callable[[pd.DataFrame],
             df,
             golden_dir / "nominal.csv",
             serializer=dataframe_serializer(),
-            deserializer=dataframe_deserializer(),
-            matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
-            roundtrip=True,
+            comparison=Comparison(
+                deserializer=dataframe_deserializer(),
+                matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
+                roundtrip=True,
+            ),
         )
 
     Args:
@@ -133,17 +136,19 @@ def scenario_outputs(
         df_suffix: Output(
             operator.itemgetter(0),
             serializer=dataframe_serializer(float_format),
-            deserializer=dataframe_deserializer(index_col),
-            matcher=matcher,
-            roundtrip=True,
+            comparison=Comparison(
+                deserializer=dataframe_deserializer(index_col),
+                matcher=matcher,
+                roundtrip=True,
+            ),
             name=lambda case: f"{case.input.name}{df_suffix}",
         ),
         metrics_suffix: Output(
             operator.itemgetter(1),
             serializer=json_serializer(),
-            deserializer=json.loads,
-            matcher=matcher,
-            roundtrip=True,
+            comparison=Comparison(
+                deserializer=json.loads, matcher=matcher, roundtrip=True
+            ),
             name=lambda case: f"{case.input.name}{metrics_suffix}",
         ),
     }

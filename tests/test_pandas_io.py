@@ -72,6 +72,7 @@ def test_nan_gap_golden_end_to_end(inner_test: InnerTest) -> None:
         import math
         import pandas as pd
         from pytest_remaster import (
+            Comparison,
             GoldenMaster,
             dataframe_deserializer,
             dataframe_serializer,
@@ -80,9 +81,11 @@ def test_nan_gap_golden_end_to_end(inner_test: InnerTest) -> None:
 
         KWARGS = dict(
             serializer=dataframe_serializer(),
-            deserializer=dataframe_deserializer(),
-            matcher=tolerance_matcher({"*_kw": 0.5}),
-            roundtrip=True,
+            comparison=Comparison(
+                deserializer=dataframe_deserializer(),
+                matcher=tolerance_matcher({"*_kw": 0.5}),
+                roundtrip=True,
+            ),
         )
 
         def test_gap(tmp_path):
@@ -118,6 +121,7 @@ def test_integration_with_check(inner_test: InnerTest) -> None:
         import math
         import pandas as pd
         from pytest_remaster import (
+            Comparison,
             GoldenMaster,
             dataframe_deserializer,
             dataframe_serializer,
@@ -126,9 +130,11 @@ def test_integration_with_check(inner_test: InnerTest) -> None:
 
         KWARGS = dict(
             serializer=dataframe_serializer(),
-            deserializer=dataframe_deserializer(),
-            matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
-            roundtrip=True,
+            comparison=Comparison(
+                deserializer=dataframe_deserializer(),
+                matcher=tolerance_matcher({"hz": 1e-3, "*_kw": 0.5}),
+                roundtrip=True,
+            ),
         )
 
         def test_dataframe_golden(tmp_path):

@@ -9,7 +9,7 @@ def test_heterogeneous_outputs(inner_test: InnerTest) -> None:
     """Each suffix carries its own serialization and comparison."""
     inner_test("""
         import json
-        from pytest_remaster import CaseData, Output, tolerance_matcher
+        from pytest_remaster import CaseData, Comparison, Output, tolerance_matcher
 
         def run(case):
             return {"series": [1.05, 2.0], "metrics": {"max_kw": 2.04}, "log": "ok"}
@@ -27,15 +27,19 @@ def test_heterogeneous_outputs(inner_test: InnerTest) -> None:
                     ".csv": Output(
                         lambda r: r["series"],
                         serializer=lambda vals: " ".join(f"{v:g}" for v in vals),
-                        deserializer=lambda text: [float(x) for x in text.split()],
-                        matcher=tolerance_matcher(default=0.1),
-                        roundtrip=True,
+                        comparison=Comparison(
+                            deserializer=lambda text: [float(x) for x in text.split()],
+                            matcher=tolerance_matcher(default=0.1),
+                            roundtrip=True,
+                        ),
                     ),
                     ".metrics.json": Output(
                         lambda r: r["metrics"],
                         serializer=json.dumps,
-                        deserializer=json.loads,
-                        matcher=tolerance_matcher({"*_kw": 0.5}),
+                        comparison=Comparison(
+                            deserializer=json.loads,
+                            matcher=tolerance_matcher({"*_kw": 0.5}),
+                        ),
                     ),
                     ".log": lambda r: r["log"],  # bare callable, exact match
                 },
@@ -70,7 +74,7 @@ def test_name_override_str_and_callable(inner_test: InnerTest) -> None:
 def test_output_comparison_overrides_shared_as_unit(inner_test: InnerTest) -> None:
     """An Output setting a normalizer does not inherit the shared matcher."""
     inner_test("""
-        from pytest_remaster import CaseData, Output
+        from pytest_remaster import CaseData, Comparison, Output
 
         def boom(actual, expected):
             raise AssertionError("shared matcher must not leak into .log")
@@ -85,11 +89,12 @@ def test_output_comparison_overrides_shared_as_unit(inner_test: InnerTest) -> No
                 runner=lambda case: {"num": 1.2, "log": "OK"},
                 extractors={
                     ".num": lambda r: r["num"],  # uses the shared matcher
-                    ".log": Output(
-                        lambda r: r["log"], normalizer=str.strip
-                    ),  # replaces it
+                    ".log": Output(  # replaces it
+                        lambda r: r["log"],
+                        comparison=Comparison(normalizers=[str.strip]),
+                    ),
                 },
-                matcher=lambda a, e: abs(a - float(e)) < 0.5,
+                comparison=Comparison(matcher=lambda a, e: abs(a - float(e)) < 0.5),
             )
         """).run("--no-remaster", passed=1)
 

@@ -23,13 +23,14 @@ containers =
 layers =
     factory | pandas_io | patching | plugin
     golden_master
-    discovery | inline | matchers
+    comparison | discovery | inline | matchers
 
 [importlinter:contract:stdlib-pure-core]
 name = Only pandas_io may import pandas (the core stays stdlib-pure)
 type = forbidden
 source_modules =
     pytest_remaster
+    pytest_remaster.comparison
     pytest_remaster.discovery
     pytest_remaster.factory
     pytest_remaster.golden_master

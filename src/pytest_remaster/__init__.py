@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING, Any
 
+from pytest_remaster.comparison import Comparison
 from pytest_remaster.discovery import CaseData, discover_test_cases, discover_test_files
 from pytest_remaster.factory import golden_case_test
 from pytest_remaster.golden_master import (
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CaseData",
+    "Comparison",
     "GoldenMaster",
     "InlineLine",
     "MalformedTestCase",

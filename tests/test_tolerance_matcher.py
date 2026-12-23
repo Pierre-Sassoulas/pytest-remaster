@@ -189,7 +189,7 @@ def test_integration_with_check(inner_test: InnerTest) -> None:
     """tolerance_matcher plugs into check() via deserializer + matcher."""
     result = inner_test("""
         import json
-        from pytest_remaster import tolerance_matcher
+        from pytest_remaster import Comparison, tolerance_matcher
 
         MATCHER = tolerance_matcher({"hz": 1e-3, "*_kw": 0.5})
 
@@ -200,15 +200,19 @@ def test_integration_with_check(inner_test: InnerTest) -> None:
                 {"hz": 50.0005, "w_bess_kw": 1.4},
                 expected,
                 serializer=json.dumps,
-                deserializer=json.loads,
-                matcher=MATCHER,
+                comparison=Comparison(
+                    deserializer=json.loads,
+                    matcher=MATCHER,
+                ),
             )
             golden_master.check(
                 {"hz": 51.0, "w_bess_kw": 1.0},
                 expected,
                 serializer=json.dumps,
-                deserializer=json.loads,
-                matcher=MATCHER,
+                comparison=Comparison(
+                    deserializer=json.loads,
+                    matcher=MATCHER,
+                ),
             )
         """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines([
