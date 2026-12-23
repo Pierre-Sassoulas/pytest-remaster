@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import pytest
 
+from tests.helpers import InnerTest
 
-def test_add_file_patch_loads_and_patches(pytester: pytest.Pytester) -> None:
+
+def test_add_file_patch_loads_and_patches(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_file_patch() loads JSON files and patches targets."""
     pytester.makepyfile(
         mymodule="""
@@ -13,8 +17,7 @@ def test_add_file_patch_loads_and_patches(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -26,13 +29,12 @@ def test_add_file_patch_loads_and_patches(pytester: pytest.Pytester) -> None:
                 import mymodule
                 assert mymodule.get_data() == {"key": "value"}
                 assert loaded["data.json"] == {"key": "value"}
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_uses_default(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_uses_default(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_file_patch() uses default when file is missing."""
     pytester.makepyfile(
         mymodule="""
@@ -40,8 +42,7 @@ def test_add_file_patch_uses_default(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -52,13 +53,12 @@ def test_add_file_patch_uses_default(pytester: pytest.Pytester) -> None:
                 import mymodule
                 assert mymodule.get_data() == []
                 assert loaded["missing.json"] == []
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_custom_loader(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_custom_loader(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_file_patch() supports custom loaders."""
     pytester.makepyfile(
         mymodule="""
@@ -66,8 +66,7 @@ def test_add_file_patch_custom_loader(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -83,13 +82,12 @@ def test_add_file_patch_custom_loader(pytester: pytest.Pytester) -> None:
                 import mymodule
                 assert mymodule.get_text() == "HELLO WORLD"
                 assert loaded["input.txt"] == "HELLO WORLD"
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_multiple(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_multiple(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_file_patch() handles multiple registered patches."""
     pytester.makepyfile(
         mod_a="""
@@ -101,8 +99,7 @@ def test_add_file_patch_multiple(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """,
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -117,13 +114,12 @@ def test_add_file_patch_multiple(pytester: pytest.Pytester) -> None:
                 assert mod_b.call_b() == "beta"
                 assert loaded["a.json"] == "alpha"
                 assert loaded["b.json"] == "beta"
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_nested_attr(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_nested_attr(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_file_patch() supports nested attr paths."""
     pytester.makepyfile(
         mymodule="""
@@ -131,8 +127,7 @@ def test_add_file_patch_nested_attr(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -149,13 +144,12 @@ def test_add_file_patch_nested_attr(pytester: pytest.Pytester) -> None:
                 assert mymodule.fetch() == 1
                 assert mymodule.fetch() == 2
                 assert mymodule.fetch() == 3
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_shared_target(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_shared_target(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """Two registrations on the same target patch the mock once."""
     pytester.makepyfile(
         mymodule="""
@@ -163,8 +157,7 @@ def test_add_file_patch_shared_target(pytester: pytest.Pytester) -> None:
             pass
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -187,16 +180,12 @@ def test_add_file_patch_shared_target(pytester: pytest.Pytester) -> None:
                 api = mymodule.Api()
                 assert api.login() == "ok"
                 assert api.query() == {"id": 1}
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_no_target(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_no_target(inner_test: InnerTest) -> None:
     """PatchRegistry.add_file_patch() with no target loads data without patching."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -206,13 +195,12 @@ def test_add_file_patch_no_target(pytester: pytest.Pytester) -> None:
             (tmp_path / "config.json").write_text('{"port": 8080}')
             with patcher.mock(tmp_path) as loaded:
                 assert loaded["config.json"] == {"port": 8080}
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_skip_attr_if_falsy(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_skip_attr_if_falsy(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_file_patch() skips patching when value is falsy."""
     pytester.makepyfile(
         mymodule="""
@@ -220,8 +208,7 @@ def test_add_file_patch_skip_attr_if_falsy(pytester: pytest.Pytester) -> None:
             return "original"
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -241,16 +228,12 @@ def test_add_file_patch_skip_attr_if_falsy(pytester: pytest.Pytester) -> None:
                 # get_data is mocked (not original) but has no configured return_value
                 result = mymodule.get_data()
                 assert result != "original"  # patched, not the real function
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_post_load(pytester: pytest.Pytester) -> None:
+def test_post_load(inner_test: InnerTest) -> None:
     """post_load hooks can derive values from multiple loaded files."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -268,16 +251,12 @@ def test_post_load(pytester: pytest.Pytester) -> None:
                 assert loaded["name.json"] == "Alice"
                 assert loaded["greeting.json"] == "Hello"
                 assert loaded["message"] == "Hello Alice!"
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_multiple_post_load(pytester: pytest.Pytester) -> None:
+def test_multiple_post_load(inner_test: InnerTest) -> None:
     """Multiple post_load hooks run in registration order."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -296,16 +275,12 @@ def test_multiple_post_load(pytester: pytest.Pytester) -> None:
             with patcher.mock(tmp_path) as loaded:
                 assert loaded["step1"] == 10
                 assert loaded["step2"] == 11
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_post_load_case_dir(pytester: pytest.Pytester) -> None:
+def test_post_load_case_dir(inner_test: InnerTest) -> None:
     """post_load hooks receive the case directory path."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -319,21 +294,19 @@ def test_post_load_case_dir(pytester: pytest.Pytester) -> None:
             (tmp_path / "data.json").write_text("1")
             with patcher.mock(tmp_path) as loaded:
                 assert loaded["dir_name"] == tmp_path.name
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_file_patch_attr_new(pytester: pytest.Pytester) -> None:
+def test_add_file_patch_attr_new(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """attr='new' replaces the target directly (for constants)."""
     pytester.makepyfile(
         mymodule="""
         MAX_LENGTH = 9999
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -349,13 +322,10 @@ def test_add_file_patch_attr_new(pytester: pytest.Pytester) -> None:
                 import mymodule
                 assert mymodule.MAX_LENGTH == 420
                 assert loaded["max_length.json"] == 420
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_patch(pytester: pytest.Pytester) -> None:
+def test_add_patch(pytester: pytest.Pytester, inner_test: InnerTest) -> None:
     """PatchRegistry.add_patch() creates plain mocks available in context."""
     pytester.makepyfile(
         mymodule="""
@@ -363,8 +333,7 @@ def test_add_patch(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -376,13 +345,12 @@ def test_add_patch(pytester: pytest.Pytester) -> None:
                 mymodule.fetch("arg1")
                 mock_obj = ctx["mymodule.fetch"]
                 mock_obj.assert_called_once_with("arg1")
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_add_patch_with_kwargs(pytester: pytest.Pytester) -> None:
+def test_add_patch_with_kwargs(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry.add_patch() passes kwargs to unittest.mock.patch."""
     pytester.makepyfile(
         mymodule="""
@@ -390,8 +358,7 @@ def test_add_patch_with_kwargs(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -403,13 +370,12 @@ def test_add_patch_with_kwargs(pytester: pytest.Pytester) -> None:
                 assert mymodule.fetch() == 1
                 assert mymodule.fetch() == 2
                 assert "fetcher" in ctx
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_mixed_file_and_plain_patches(pytester: pytest.Pytester) -> None:
+def test_mixed_file_and_plain_patches(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """PatchRegistry handles add_file_patch and add_patch together."""
     pytester.makepyfile(
         mymodule="""
@@ -419,8 +385,7 @@ def test_mixed_file_and_plain_patches(pytester: pytest.Pytester) -> None:
             raise NotImplementedError
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pytest_remaster import PatchRegistry
 
         patcher = PatchRegistry()
@@ -435,7 +400,4 @@ def test_mixed_file_and_plain_patches(pytester: pytest.Pytester) -> None:
                 mymodule.send("hello")
                 ctx["mymodule.send"].assert_called_once_with("hello")
                 assert ctx["data.json"] == {"key": "value"}
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)

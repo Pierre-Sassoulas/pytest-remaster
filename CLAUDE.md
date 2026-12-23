@@ -127,6 +127,10 @@ pre-commit run --all-files
 ## Testing notes
 
 - All tests use `pytester` (subprocess-based) for proper pytest plugin testing
+- Write an inner test with the `inner_test` fixture (`tests/helpers.py`):
+  `inner_test("""...""").run("--remaster", passed=1, errors=1)` instead of
+  `makepyfile` + `runpytest` + `assert_outcomes`. Keep the string as the only argument:
+  pylint's `duplicate-code` otherwise sees every test as the same lines
 - Coverage shows ~65% because imports and def/class lines execute at plugin load time
   before coverage starts — function bodies are fully covered
 - `plugin.py` keeps `pragma: no cover` since it's loaded before coverage and fully

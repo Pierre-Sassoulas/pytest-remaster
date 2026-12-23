@@ -89,7 +89,6 @@ lint.isort.split-on-trailing-comma = false
 
 [tool.pylint]
 messages_control.disable = [
-  "duplicate-code",
   "magic-value-comparison",
   "missing-docstring",
   "too-many-arguments",

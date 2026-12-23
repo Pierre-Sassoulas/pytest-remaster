@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+from tests.helpers import InnerTest
 
 
-def test_discover_test_cases(pytester: pytest.Pytester) -> None:
+def test_discover_test_cases(inner_test: InnerTest) -> None:
     """discover_test_cases() finds leaf directories."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
         from pytest_remaster import discover_test_cases
 
@@ -44,16 +43,12 @@ def test_discover_test_cases(pytester: pytest.Pytester) -> None:
             )
             custom_names = [c.values[0].input.name for c in custom]
             assert "c" in custom_names
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_discover_test_files(pytester: pytest.Pytester) -> None:
+def test_discover_test_files(inner_test: InnerTest) -> None:
     """discover_test_files() finds files matching a pattern."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
         from pytest_remaster import discover_test_files
 
@@ -74,7 +69,4 @@ def test_discover_test_files(pytester: pytest.Pytester) -> None:
             # IDs are relative paths
             ids = [p.id for p in py_files]
             assert sorted(ids) == ["a.py", "sub/c.py"]
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)

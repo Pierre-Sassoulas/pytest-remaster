@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+from tests.helpers import InnerTest
 
 
-def test_matcher_within_tolerance_passes(pytester: pytest.Pytester) -> None:
+def test_matcher_within_tolerance_passes(inner_test: InnerTest) -> None:
     """check() with matcher passes within tolerance and never touches the file."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import math
         from pathlib import Path
 
@@ -29,16 +28,12 @@ def test_matcher_within_tolerance_passes(pytester: pytest.Pytester) -> None:
             )
             # Within tolerance: golden untouched, no churn even in remaster mode
             assert expected.read_text() == "1.0 2.0\\n"
-        """
-    )
-    result = pytester.runpytest("--remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--remaster", passed=1)
 
 
-def test_matcher_beyond_tolerance_fails(pytester: pytest.Pytester) -> None:
+def test_matcher_beyond_tolerance_fails(inner_test: InnerTest) -> None:
     """check() with matcher fails with string diff when matcher returns False."""
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         import math
         from pathlib import Path
 
@@ -57,21 +52,17 @@ def test_matcher_beyond_tolerance_fails(pytester: pytest.Pytester) -> None:
                 serializer=lambda vals: " ".join(f"{v:.6g}" for v in vals),
                 matcher=close,
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines(["*Mismatch at*", "*--remaster*"])
 
 
-def test_matcher_assertion_error_detail(pytester: pytest.Pytester) -> None:
+def test_matcher_assertion_error_detail(inner_test: InnerTest) -> None:
     """A matcher raising AssertionError gets its message into the failure.
 
     The message appears verbatim between the ``Mismatch at`` header and the
     ``--remaster`` hint, *replacing* the unified diff.
     """
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def explain(actual, expected):
@@ -81,10 +72,7 @@ def test_matcher_assertion_error_detail(pytester: pytest.Pytester) -> None:
             expected = tmp_path / "expected.txt"
             expected.write_text("1.0\\n")
             golden_master.check([3.0], expected, matcher=explain)
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines([
         "*Mismatch at *expected.txt:*",
         "*row 3: golden=1.0 actual=3.0 tol=0.5*",
@@ -94,10 +82,9 @@ def test_matcher_assertion_error_detail(pytester: pytest.Pytester) -> None:
     result.stdout.no_fnmatch_line("*+++ actual*")
 
 
-def test_matcher_mismatch_remaster_rewrites(pytester: pytest.Pytester) -> None:
+def test_matcher_mismatch_remaster_rewrites(inner_test: InnerTest) -> None:
     """check() with matcher rewrites the golden in remaster mode (bless flow)."""
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def test_bless(golden_master, tmp_path):
@@ -111,17 +98,13 @@ def test_matcher_mismatch_remaster_rewrites(pytester: pytest.Pytester) -> None:
             )
             # Rewritten with the serializer output
             assert expected.read_text() == "3\\n"
-        """
-    )
-    result = pytester.runpytest("--remaster")
-    result.assert_outcomes(passed=1, errors=1)
+        """).run("--remaster", passed=1, errors=1)
     result.stdout.fnmatch_lines(["*updated*please review*", "*updated: *expected.txt*"])
 
 
-def test_matcher_with_deserializer(pytester: pytest.Pytester) -> None:
+def test_matcher_with_deserializer(inner_test: InnerTest) -> None:
     """Deserializer parses the expected file before the matcher sees it."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import json
         import math
         from pathlib import Path
@@ -144,16 +127,12 @@ def test_matcher_with_deserializer(pytester: pytest.Pytester) -> None:
                 deserializer=json.loads,
                 matcher=close,
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_matcher_missing_file_no_remaster(pytester: pytest.Pytester) -> None:
+def test_matcher_missing_file_no_remaster(inner_test: InnerTest) -> None:
     """check() with matcher and missing golden fails without calling the matcher."""
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def boom(actual, expected):
@@ -161,18 +140,14 @@ def test_matcher_missing_file_no_remaster(pytester: pytest.Pytester) -> None:
 
         def test_missing(golden_master, tmp_path):
             golden_master.check([1.0], tmp_path / "expected.txt", matcher=boom)
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines(["*does not exist*--remaster*"])
     result.stdout.no_fnmatch_line("*matcher must not be called*")
 
 
-def test_matcher_normalizer_mutually_exclusive(pytester: pytest.Pytester) -> None:
+def test_matcher_normalizer_mutually_exclusive(inner_test: InnerTest) -> None:
     """check() rejects matcher combined with normalizer."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
 
         def test_exclusive(golden_master, tmp_path):
@@ -186,16 +161,12 @@ def test_matcher_normalizer_mutually_exclusive(pytester: pytest.Pytester) -> Non
                 assert False, "should have raised"
             except ValueError as exc:
                 assert "mutually exclusive" in str(exc)
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_deserializer_requires_matcher(pytester: pytest.Pytester) -> None:
+def test_deserializer_requires_matcher(inner_test: InnerTest) -> None:
     """check() rejects deserializer without matcher."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import json
         from pathlib import Path
 
@@ -207,16 +178,12 @@ def test_deserializer_requires_matcher(pytester: pytest.Pytester) -> None:
                 assert False, "should have raised"
             except ValueError as exc:
                 assert "deserializer requires matcher" in str(exc)
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_deserializer_receives_rstripped_text(pytester: pytest.Pytester) -> None:
+def test_deserializer_receives_rstripped_text(inner_test: InnerTest) -> None:
     """The deserializer gets the golden file text already rstrip()-ed."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
 
         def parse(text):
@@ -229,20 +196,16 @@ def test_deserializer_receives_rstripped_text(pytester: pytest.Pytester) -> None
             golden_master.check(
                 1.0, expected, deserializer=parse, matcher=lambda a, e: a == e
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_matcher_bless_round_trip(pytester: pytest.Pytester) -> None:
+def test_matcher_bless_round_trip(inner_test: InnerTest) -> None:
     """Blessing writes serializer(actual).rstrip() + newline.
 
     A strict re-check then passes through deserializer + matcher
     (the storage round-trip).
     """
-    pytester.makepyfile(
-        """
+    inner_test("""
         import math
         from pathlib import Path
         from pytest_remaster import GoldenMaster
@@ -274,13 +237,10 @@ def test_matcher_bless_round_trip(pytester: pytest.Pytester) -> None:
                 actual, expected, serializer=serialize, deserializer=parse,
                 matcher=close,
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_string_equality_fast_path_skips_matcher(pytester: pytest.Pytester) -> None:
+def test_string_equality_fast_path_skips_matcher(inner_test: InnerTest) -> None:
     """Identical serialized content matches without consulting the matcher.
 
     This absorbs storage rounding for free: the golden holds %.6g of the
@@ -288,8 +248,7 @@ def test_string_equality_fast_path_skips_matcher(pytester: pytest.Pytester) -> N
     even an exact-equality matcher (which would fail on raw float vs
     parsed golden) never runs.
     """
-    pytester.makepyfile(
-        """
+    inner_test("""
         def boom(actual, expected):
             raise RuntimeError("matcher must not run on identical content")
 
@@ -302,20 +261,16 @@ def test_string_equality_fast_path_skips_matcher(pytester: pytest.Pytester) -> N
                 serializer=lambda v: f"{v:.6g}",
                 matcher=boom,
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_roundtrip_matcher_sees_stored_precision(pytester: pytest.Pytester) -> None:
+def test_roundtrip_matcher_sees_stored_precision(inner_test: InnerTest) -> None:
     """roundtrip=True passes deserializer(serializer(actual)) to the matcher.
 
     Both sides then carry the storage precision, so the tolerance table
     needs no extra slack for serialization rounding.
     """
-    pytester.makepyfile(
-        """
+    inner_test("""
         def check_quantized(actual, expected):
             assert actual == 1.26, f"expected quantized 1.26, got {actual!r}"
             assert expected == 1.25
@@ -332,16 +287,12 @@ def test_roundtrip_matcher_sees_stored_precision(pytester: pytest.Pytester) -> N
                 matcher=check_quantized,
                 roundtrip=True,
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_roundtrip_requires_matcher_and_deserializer(pytester: pytest.Pytester) -> None:
+def test_roundtrip_requires_matcher_and_deserializer(inner_test: InnerTest) -> None:
     """check() rejects roundtrip without matcher or without deserializer."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import pytest
 
         def test_requires(golden_master, tmp_path):
@@ -356,16 +307,12 @@ def test_roundtrip_requires_matcher_and_deserializer(pytester: pytest.Pytester) 
                     matcher=lambda a, e: True,
                     roundtrip=True,
                 )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_check_all_with_matcher(pytester: pytest.Pytester) -> None:
+def test_check_all_with_matcher(inner_test: InnerTest) -> None:
     """check_all() forwards matcher and deserializer to each check."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import math
         from pathlib import Path
 
@@ -380,7 +327,4 @@ def test_check_all_with_matcher(pytester: pytest.Pytester) -> None:
                 matcher=lambda a, e: math.isclose(a, e, abs_tol=0.5),
                 suffix=".txt",
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)

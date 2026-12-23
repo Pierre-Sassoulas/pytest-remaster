@@ -7,6 +7,7 @@ import math
 import pytest
 
 import pytest_remaster
+from tests.helpers import InnerTest
 
 pd = pytest.importorskip("pandas")
 
@@ -59,7 +60,7 @@ def test_unknown_attribute_still_raises() -> None:
         _ = pytest_remaster.nonsense
 
 
-def test_nan_gap_golden_end_to_end(pytester: pytest.Pytester) -> None:
+def test_nan_gap_golden_end_to_end(inner_test: InnerTest) -> None:
     """A time-series gap survives the full golden cycle.
 
     Bless stores the gap as an empty CSV cell; a within-tolerance drift
@@ -67,8 +68,7 @@ def test_nan_gap_golden_end_to_end(pytester: pytest.Pytester) -> None:
     and the gap row compares equal. A number appearing in the gap fails
     regardless of tolerance — no silent hole-masking.
     """
-    pytester.makepyfile(
-        """
+    inner_test("""
         import math
         import pandas as pd
         from pytest_remaster import (
@@ -109,16 +109,12 @@ def test_nan_gap_golden_end_to_end(pytester: pytest.Pytester) -> None:
             except BaseException as exc:
                 assert "w_bess_kw[1]" in str(exc)
                 assert "golden=nan actual=7" in str(exc)
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_integration_with_check(pytester: pytest.Pytester) -> None:
+def test_integration_with_check(inner_test: InnerTest) -> None:
     """DataFrame golden: bless, drift within tolerance, drift beyond."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import math
         import pandas as pd
         from pytest_remaster import (
@@ -155,10 +151,7 @@ def test_integration_with_check(pytester: pytest.Pytester) -> None:
             except BaseException as exc:
                 assert "w_bess_kw[0]" in str(exc)
                 assert "tol=0.5" in str(exc)
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
 def test_named_index_compared_with_index_col_none() -> None:
