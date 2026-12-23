@@ -74,21 +74,20 @@ def test_a_pattern_that_does_not_match_fails(pytester: pytest.Pytester) -> None:
     result.stdout.fnmatch_lines([
         "*fruits.txt:1: fruit: size: expected 4, got 5",
         "  expected: Fruit(size=4)",
-        "  got:      Fruit(name='apple', size=5)",
+        "  got:      Fruit(size=5)",
     ])
     assert fruits.read_text() == content
 
 
 def test_remaster_rewrites_what_does_not_match(pytester: pytest.Pytester) -> None:
-    """Remaster writes the serialized value, and fills an empty comment."""
+    """Remaster fixes the part that differs, and fills an empty comment."""
     fruits = _write(
         pytester, "fruits.txt", "apple  # fruit: Fruit(size=4)\nkiwi  # fruit:\n"
     )
     pytester.makepyfile(TEST_FRUITS)
     pytester.runpytest("--remaster").assert_outcomes(passed=1, errors=1)
     assert fruits.read_text() == (
-        "apple  # fruit: Fruit(name='apple', size=5)\n"
-        "kiwi  # fruit: Fruit(name='kiwi', size=4)\n"
+        "apple  # fruit: Fruit(size=5)\nkiwi  # fruit: Fruit(name='kiwi', size=4)\n"
     )
     pytester.runpytest("--no-remaster").assert_outcomes(passed=1)
 
@@ -459,3 +458,56 @@ def test_any_order_is_written_sorted() -> None:
     serialize = pattern_serializer(NAMESPACE)
     assert serialize(any_order(["kiwi", "apple"])) == "['apple', 'kiwi']"
     assert serialize(["kiwi", "apple"]) == "['kiwi', 'apple']"
+
+
+@pytest.mark.parametrize(
+    ("pattern", "value", "updated"),
+    [
+        ("Cat(name = 'Tom')", Cat("Felix"), "Cat(name = 'Felix')"),
+        ("[Cat('A'), Cat(),  *_]", [Cat("B"), Cat("C")], "[Cat('B'), Cat(),  *_]"),
+        ("[1, _, 3]", [4, 5, 6], "[4, _, 6]"),
+        ("{'é': 'à', 'pet': 1}", {"é": "à", "pet": 2}, "{'é': 'à', 'pet': 2}"),
+        ("[_, 1 | 2]", [0, 3], "[_, 3]"),
+        ("[Color.RED, Cat()]", [1, Cat("A")], "[1, Cat()]"),
+        # Another shape: that part is written whole, the rest is kept.
+        ("[_, Cat()]", [0, Color.RED], "[_, Color.RED]"),
+        ("{'a': [1], 'b': _}", {"a": [1, 2], "b": 3}, "{'a': [1, 2], 'b': _}"),
+        ("Cat(name='A')", 3, "3"),
+        (
+            "[Cat('B'), Cat(name='A')]",
+            any_order([Cat("C"), Cat("B")]),
+            "[Cat('B'), Cat(name='C')]",
+        ),
+        ("5", 5, "5"),
+        # Not usable as it is: only the whole value can be written.
+        ("Dog(name='A')", Cat("A"), None),
+        ("Cat(", Cat("A"), None),
+    ],
+)
+def test_update_keeps_what_matches(
+    pattern: str, value: object, updated: str | None
+) -> None:
+    """Only the parts that differ change, the rest is kept to the letter."""
+    matcher = pattern_matcher(NAMESPACE)
+    assert matcher.update(pattern, value, pattern_serializer(NAMESPACE)) == updated
+
+
+def test_update_gives_up_on_a_serializer_that_does_not_match() -> None:
+    """A wrong serializer cannot make it loop."""
+    matcher = pattern_matcher(NAMESPACE)
+    assert matcher.update("[1, 2]", [1, 3], lambda _: "4") is None
+
+
+def test_remaster_keeps_the_rest_of_a_pattern(pytester: pytest.Pytester) -> None:
+    """The placeholder and the detail of a comment survive its update."""
+    fruits = _write(
+        pytester,
+        "fruits.txt",
+        "banana  # fruit: Fruit(size=4, name='{{ long }}' | 'kiwi')\n",
+    )
+    pytester.makepyfile(TEST_FRUITS)
+    pytester.runpytest("--remaster").assert_outcomes(passed=1, errors=1)
+    assert fruits.read_text() == (
+        "banana  # fruit: Fruit(size=6, name='{{ long }}' | 'kiwi')\n"
+    )
+    pytester.runpytest("--no-remaster").assert_outcomes(passed=1)

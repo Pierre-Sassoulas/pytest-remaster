@@ -146,6 +146,22 @@ def _show_dynamic(text: str, placeholders: Mapping[str, str] | None) -> str:
     return text
 
 
+def _inline_update(
+    matcher: Callable[[str, Any], bool] | None,
+    serializer: Callable[[Any], str],
+    placeholders: Mapping[str, str] | None,
+) -> Callable[[str, Any], str | None] | None:
+    """Return how to rewrite a part of a comment, None if *matcher* cannot."""
+    if (update := getattr(matcher, "update", None)) is None:
+        return None
+
+    def update_text(text: str, value: Any) -> str | None:
+        updated = update(_show_dynamic(text, placeholders), value, serializer)
+        return None if updated is None else _hide_dynamic(updated, placeholders)
+
+    return update_text
+
+
 def _build_override_chain(base: str | Path, **dimensions: str) -> list[Path]:
     """Build a priority-ordered list of override paths from *base* and *dimensions*.
 
@@ -656,7 +672,8 @@ class GoldenMaster:
                 The result must fit on one line.
             matcher: ``matcher(expected_text, actual_value) -> bool``, for
                 comments saying less than the whole value: one that matches
-                is kept, even under remaster. See :func:`pattern_matcher`.
+                is kept, even under remaster. See :func:`pattern_matcher`,
+                which also keeps the parts that match in one that does not.
             comment: The comment marker of the input file. Default: ``#``.
             version: The version that conditional expectations are read
                 against. Default: the running interpreter. An expectation
@@ -692,6 +709,7 @@ class GoldenMaster:
             lambda value: _hide_dynamic(serializer(value), placeholders),
             matcher
             and (lambda text, value: matcher(_show_dynamic(text, placeholders), value)),
+            update=_inline_update(matcher, serializer, placeholders),
         )
         if not changed:
             return

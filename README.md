@@ -253,7 +253,9 @@ golden_master.check_inline(
 )
 ```
 
-A pattern that stops matching fails the test, and `--remaster` replaces it with what the
+A pattern that stops matching fails the test, and `--remaster` rewrites only the parts
+that differ: `Fruit(name=_, size=4)` becomes `Fruit(name=_, size=5)`. A part with
+another class, other keys or another number of items is replaced whole with what the
 serializer writes. A pattern cannot have a bare name (`case fruit:` would match
 anything) nor a guard; use `_` for "anything".
 
@@ -262,7 +264,7 @@ The failure starts with the first part that differs, then shows both texts:
 ```
 fruits.txt:1: fruit: size: expected 4, got 5
   expected: Fruit(size=4)
-  got:      Fruit(name='apple', size=5)
+  got:      Fruit(size=5)
 ```
 
 A list is matched in order. When the order means nothing, as for a set, return

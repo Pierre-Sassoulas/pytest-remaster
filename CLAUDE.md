@@ -103,6 +103,9 @@ regeneration.
   - a mismatch raises AssertionError naming the first part that differs
     (`fruits[1].color: expected 'green', got 'yellow'`); parts are only looked at once
     the whole pattern failed, so a green run costs one `match`
+  - `matcher.update(expected, actual, serializer)` — the text with only the parts that
+    differ written anew, None if impossible. `check_inline` uses it when the matcher has
+    one; a function wrapping the matcher loses it and the comment is rewritten whole
 - `any_order(values)` — list that `pattern_matcher` matches in any order (one item per
   pattern) and `pattern_serializer` writes sorted by text
 - `pattern_serializer(namespace, custom=)` — serializer writing a value as a pattern:

@@ -297,6 +297,7 @@ def inline_value(value: str, line: InlineLine) -> str:
 
 
 Matcher = Callable[[str, Any], bool]
+Update = Callable[[str, Any], "str | None"]
 
 
 def _refusal(matcher: Matcher, expected: str, value: Any) -> str | None:
@@ -314,17 +315,21 @@ def _matched_change(
     line: InlineLine,
     label: str,
     value: Any,
+    *,
+    update: Update | None,
 ) -> tuple[str, str, str] | None:
     """Return the change of one comment read by *matcher*, None if it matches.
 
     The comment is matched first: one that still matches, the usual case,
     costs no serialization. An empty comment is a value to fill in, never
-    one to match.
+    one to match. With *update*, what still matches in a comment is kept;
+    the whole comment is only written anew when *update* cannot do it.
     """
     expected = line.expected[label]
     if (reason := _refusal(matcher, expected, value) if expected else "") is None:
         return None
-    actual = inline_value(serializer(value), line)
+    updated = update(expected, value) if update and expected else None
+    actual = inline_value(serializer(value) if updated is None else updated, line)
     if _refusal(matcher, actual, value) is not None:
         # Written as it is, the comment would fail the next run.
         msg = (
@@ -341,10 +346,12 @@ def inline_changes(
     runner: Callable[[InlineLine], Any] | None,
     serializer: Callable[[Any], str],
     matcher: Matcher | None = None,
+    *,
+    update: Update | None = None,
 ) -> dict[tuple[int, str], tuple[str, str, str]]:
     """Return what differs, by line and label.
 
-    For each: the expected text, the actual one, and why the *matcher*
+    For each: the expected text, the one remaster writes, and why the *matcher*
     refused the expected text (empty without a matcher, or when it only
     answered no).
     """
@@ -352,7 +359,9 @@ def inline_changes(
     for line in lines:
         for label, value in inline_actuals(extractors, runner, line):
             if matcher is not None:
-                change = _matched_change(matcher, serializer, line, label, value)
+                change = _matched_change(
+                    matcher, serializer, line, label, value, update=update
+                )
             elif (actual := inline_value(serializer(value), line)) != (
                 expected := line.expected[label]
             ):

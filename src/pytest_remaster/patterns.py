@@ -10,7 +10,7 @@ import enum
 import math
 import types
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import Any, TypeVar
+from typing import Any, NamedTuple, TypeVar
 
 _T = TypeVar("_T")
 
@@ -189,9 +189,16 @@ def _shell(node: ast.pattern) -> ast.pattern:
     return shell
 
 
-# Where a value differs (``fruits[1].color``), and how to say why: the
-# sentence is only built for the mismatch that is reported.
-_Mismatch = tuple[str, Callable[[], str]]
+class _Mismatch(NamedTuple):
+    """The part of a pattern that a value does not match."""
+
+    path: str
+    """Where it is in the value: ``fruits[1].color``."""
+    node: ast.pattern
+    value: Any
+    """The part of the value found there."""
+    reason: Callable[[], str]
+    """Says why, only called for the mismatch that is reported."""
 
 
 class _Pattern:
@@ -206,6 +213,7 @@ class _Pattern:
     """
 
     def __init__(self, text: str, scope: dict[str, Any]) -> None:
+        self._text = text
         self._scope = scope
         self._compiled: dict[tuple[ast.pattern, bool], Callable[[Any], bool]] = {}
         self._root = _parse_pattern(text)
@@ -235,11 +243,26 @@ class _Pattern:
         """
         if (mismatch := self.mismatch(self._root, value, "")) is None:
             return True
-        path, reason = mismatch
-        if not path and not self._has_parts(self._root):
+        if not mismatch.path and not self._has_parts(self._root):
             return False  # the whole pattern differs from the whole value
-        path = path.removeprefix(".")
-        raise AssertionError(f"{path}: {reason()}" if path else reason())
+        path, reason = mismatch.path.removeprefix("."), mismatch.reason()
+        raise AssertionError(f"{path}: {reason}" if path else reason)
+
+    def updated(self, value: Any, serializer: Callable[[Any], str]) -> str | None:
+        """Return the text with the first part that differs written anew.
+
+        None when nothing differs. The rest of the text is kept to the
+        letter.
+        """
+        if (mismatch := self.mismatch(self._root, value, "")) is None:
+            return None
+        node = mismatch.node
+        # The positions of a node are in bytes, in the line it was parsed in.
+        prefix = _PARSED.partition("{pattern}")[0].rpartition("\n")[2]
+        raw = f"{prefix}{self._text}".encode()
+        written = serializer(mismatch.value).strip().encode()
+        updated = raw[: node.col_offset] + written + raw[node.end_col_offset :]
+        return updated.decode().removeprefix(prefix)
 
     @staticmethod
     def _has_parts(node: ast.pattern) -> bool:
@@ -253,9 +276,14 @@ class _Pattern:
         ):
             return None
         if not self._has_parts(node):
-            return path, lambda: f"expected {ast.unparse(node)}, got {value!r}"
+            return _Mismatch(
+                path,
+                node,
+                value,
+                lambda: f"expected {ast.unparse(node)}, got {value!r}",
+            )
         if not self._matches(node, shell=True)(value):
-            return path, lambda: self._wrong_shape(node, value)
+            return _Mismatch(path, node, value, lambda: self._wrong_shape(node, value))
         if isinstance(node, ast.MatchSequence) and isinstance(value, _AnyOrder):
             return self._unordered_mismatch(node, value, path)
         for step, part, item in self._parts(node, value):
@@ -302,7 +330,9 @@ class _Pattern:
         if len(lost) == len(spare) == 1:
             # Everything else is paired: these two were meant for each other.
             return self.mismatch(pattern, items[spare[0]], f"{path}[{spare[0]}]")
-        return path, lambda: f"no item left for {ast.unparse(pattern)}"
+        return _Mismatch(
+            path, node, items, lambda: f"no item left for {ast.unparse(pattern)}"
+        )
 
     def _parts(
         self, node: ast.pattern, value: Any
@@ -377,15 +407,60 @@ class _Pattern:
         return f"{kind} has no attribute {next(missing)!r}"
 
 
-def _compile_pattern(text: str, scope: dict[str, Any]) -> Callable[[Any], bool]:
-    """Return the function matching a value against the pattern *text*.
+def _compile_pattern(text: str, scope: dict[str, Any]) -> _Pattern:
+    """Return the pattern *text*, ready to be matched against values.
 
     *scope* holds the globals of the function: the names a pattern can use.
     """
     return _Pattern(text, scope)
 
 
-def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
+class _PatternMatcher:
+    """What :func:`pattern_matcher` returns."""
+
+    def __init__(self, namespace: Mapping[str, Any]) -> None:
+        self._compiled: dict[str, _Pattern] = {}
+        # The names of the caller and nothing else: no builtins. One copy
+        # for every pattern: copying a large namespace per comment would
+        # cost more than compiling it.
+        self._scope: dict[str, Any] = {**namespace, "__builtins__": {}}
+
+    def _pattern(self, text: str) -> _Pattern:
+        if (pattern := self._compiled.get(text)) is None:
+            pattern = self._compiled[text] = _compile_pattern(text, self._scope)
+        return pattern
+
+    def __call__(self, expected: str, actual: Any) -> bool:
+        """Whether *actual* matches the pattern *expected*."""
+        pattern = self._pattern(expected)
+        try:
+            return pattern(actual)
+        except (NameError, AttributeError, TypeError) as error:
+            # An unknown name, or a class that does not take these arguments.
+            raise AssertionError(f"not a usable pattern: {error}") from None
+
+    def update(
+        self, expected: str, actual: Any, serializer: Callable[[Any], str]
+    ) -> str | None:
+        """Return *expected* with only the parts that differ written anew.
+
+        None when it cannot be done: *expected* is not a usable pattern,
+        or what *serializer* writes does not match.
+        """
+        text = expected
+        # Each turn settles one part, so there are fewer turns than letters.
+        for _ in expected:
+            try:
+                updated = self._pattern(text).updated(actual, serializer)
+            except (AssertionError, NameError, AttributeError, TypeError):
+                return None
+            if updated is None:
+                return text
+            text = updated
+        return None
+
+
+def pattern_matcher(namespace: Mapping[str, Any]) -> _PatternMatcher:
     """Return a matcher reading the expected text as a ``case`` pattern.
 
     For :meth:`GoldenMaster.check_inline`: the comment holds what would
@@ -404,8 +479,11 @@ def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
             matcher=pattern_matcher({"Cat": Cat}),
         )
 
-    A pattern that matches is left alone by remaster; one that does not
-    is rewritten with the serializer, which should write a pattern too.
+    A pattern that matches is left alone by remaster. In one that does
+    not, only the parts that differ are rewritten with the serializer,
+    which should write a pattern too: ``Cat(name='Tom', age=_)`` becomes
+    ``Cat(name='Felix', age=_)``. A part is rewritten whole when its class,
+    its keys or its number of items differ.
 
     Args:
         namespace: The names the patterns can use, usually classes
@@ -431,22 +509,7 @@ def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
     value and of the *namespace* objects, and compares them: nothing more.
 
     """
-    compiled: dict[str, Callable[[Any], bool]] = {}
-    # The names of the caller and nothing else: no builtins. One copy for
-    # every pattern: copying a large namespace per comment would cost more
-    # than compiling it.
-    scope: dict[str, Any] = {**namespace, "__builtins__": {}}
-
-    def matcher(expected: str, actual: Any) -> bool:
-        if (matches := compiled.get(expected)) is None:
-            matches = compiled[expected] = _compile_pattern(expected, scope)
-        try:
-            return matches(actual)
-        except (NameError, AttributeError, TypeError) as error:
-            # An unknown name, or a class that does not take these arguments.
-            raise AssertionError(f"not a usable pattern: {error}") from None
-
-    return matcher
+    return _PatternMatcher(namespace)
 
 
 def pattern_namespace(
