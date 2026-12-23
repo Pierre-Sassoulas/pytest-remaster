@@ -71,10 +71,9 @@ def test_a_pattern_that_does_not_match_fails(pytester: pytest.Pytester) -> None:
     result = pytester.runpytest("--no-remaster")
     result.assert_outcomes(failed=1)
     result.stdout.fnmatch_lines([
-        (
-            "*fruits.txt:1: fruit: expected 'Fruit(size=4)',"
-            " got \"Fruit(name='apple', size=5)\""
-        )
+        "*fruits.txt:1: fruit: size: expected 4, got 5",
+        "  expected: Fruit(size=4)",
+        "  got:      Fruit(name='apple', size=5)",
     ])
     assert fruits.read_text() == content
 
@@ -96,12 +95,15 @@ def test_remaster_rewrites_what_does_not_match(pytester: pytest.Pytester) -> Non
 def test_the_failure_says_why_a_text_is_not_a_pattern(
     pytester: pytest.Pytester,
 ) -> None:
-    """The reason given by the matcher follows the mismatch."""
+    """The reason given by the matcher comes before the two texts."""
     _write(pytester, "fruits.txt", "apple  # fruit: Fruit(size=\n")
     pytester.makepyfile(TEST_FRUITS)
     result = pytester.runpytest("--no-remaster")
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*fruits.txt:1: fruit: expected *(not a pattern: *)"])
+    result.stdout.fnmatch_lines([
+        "*fruits.txt:1: fruit: not a pattern: *",
+        "  expected: Fruit(size=",
+    ])
 
 
 def test_the_matcher_reads_placeholders_as_their_value(
@@ -162,6 +164,15 @@ def _matches(pattern: str, value: object) -> bool:
     return pattern_matcher({"Cat": Cat, "boom": _boom})(pattern, value)
 
 
+def _reason(pattern: str, value: object) -> str | None:
+    """Return why *value* does not match, None when it does."""
+    names = {"Cat": Cat, "Color": Color, "int": int, "Half": Half}
+    try:
+        return None if pattern_matcher(names)(pattern, value) else ""
+    except AssertionError as error:
+        return str(error)
+
+
 @pytest.mark.parametrize(
     ("pattern", "expected"),
     [
@@ -169,10 +180,9 @@ def _matches(pattern: str, value: object) -> bool:
         ("Cat(name='Felix')", True),
         ("Cat('Felix')", True),
         ("Cat(Cat.BEST)", True),
-        ("Cat('Tom')", False),
         ("Cat(name=_)", True),
         ("Cat() | None", True),
-        ("[Cat(), *_]", False),
+        ("None", False),
         ("_", True),
     ],
 )
@@ -184,7 +194,6 @@ def test_pattern_matcher_matches_like_a_case(pattern: str, expected: bool) -> No
 def test_pattern_matcher_matches_sequences_and_mappings() -> None:
     """Sequence and mapping patterns work as in a match statement."""
     assert _matches("[Cat('Felix'), *_]", [Cat("Felix"), Cat("Tom")])
-    assert not _matches("[Cat('Felix')]", [Cat("Felix"), Cat("Tom")])
     assert _matches("{'pet': Cat()}", {"pet": Cat("Tom"), "age": 3})
 
 
@@ -277,6 +286,13 @@ class Kitten(Cat):
     toy: str = "ball"
 
 
+class Half:  # pylint: disable=too-few-public-methods
+    """A class giving an attribute its instances do not have."""
+
+    __match_args__ = ("left", "right")
+    left = 1
+
+
 NAMESPACE = pattern_namespace(Cat=Cat, Color=Color)
 
 
@@ -367,3 +383,37 @@ def test_pattern_matcher_compiles_a_pattern_once(
     matcher = pattern_matcher({"Cat": Cat})
     assert all(matcher("Cat(name='Felix')", Cat("Felix")) for _ in range(1000))
     assert compiled == ["Cat(name='Felix')"]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "value", "reason"),
+    [
+        ("5", 4, ""),
+        ("5 | 6", 4, ""),
+        ("Cat('Tom')", Cat("Felix"), "name: expected 'Tom', got 'Felix'"),
+        ("Cat(name='Tom')", Cat("Felix"), "name: expected 'Tom', got 'Felix'"),
+        ("Cat(name='A' | 'B')", Cat("C"), "name: expected 'A' | 'B', got 'C'"),
+        ("Cat()", 3, "expected Cat, got int"),
+        ("[int(3)]", [4], "[0]: expected 3, got 4"),
+        ("[Cat()]", 3, "expected a list, got int"),
+        ("[Cat()]", "Tom", "expected a list, got str"),
+        ("[1]", [1, 2], "expected 1 item, got 2"),
+        ("[1, 2, *_]", [1], "expected at least 2 items, got 1"),
+        ("[1, *_, 2]", [1, 5, 3], "[2]: expected 2, got 3"),
+        ("{'pet': 1}", [], "expected a dict, got list"),
+        ("{'age': 1, 'pet': 1}", {"age": 1}, "no key 'pet'"),
+        ("{-1: [1, 2]}", {-1: [1, 3]}, "[-1][1]: expected 2, got 3"),
+        ("{Color.RED: 1}", {Color.RED: 2}, f"[{Color.RED!r}]: expected 1, got 2"),
+        ("Half(1, 2)", Half(), "Half has no attribute 'right'"),
+        (
+            "{'pets': [Cat(), Cat(name='Tom')]}",
+            {"pets": [Cat("Felix"), Cat("Kitty")]},
+            "['pets'][1].name: expected 'Tom', got 'Kitty'",
+        ),
+    ],
+)
+def test_pattern_matcher_names_the_part_that_differs(
+    pattern: str, value: object, reason: str
+) -> None:
+    """The first part that does not match is given with its path."""
+    assert _reason(pattern, value) == reason

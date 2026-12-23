@@ -367,9 +367,17 @@ def inline_changes(
 def inline_mismatches(
     path: Path, changed: Mapping[tuple[int, str], tuple[str, str, str]]
 ) -> list[str]:
-    """Describe every change of *path*, one line each."""
+    """Describe every change of *path*.
+
+    One line each, or the reason of the matcher when it gave one, with the
+    two texts below it, aligned to be compared.
+    """
     return [
-        f"{path}:{lineno}: {label}: expected {expected!r}, got {actual!r}"
-        + (f" ({reason})" if reason else "")
+        f"{path}:{lineno}: {label}: "
+        + (
+            f"{reason}\n  expected: {expected}\n  got:      {actual}"
+            if reason
+            else f"expected {expected!r}, got {actual!r}"
+        )
         for (lineno, label), (expected, actual, reason) in changed.items()
     ]

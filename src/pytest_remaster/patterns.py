@@ -9,7 +9,7 @@ import dataclasses
 import enum
 import math
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 # The text of a pattern is only ever parsed inside ``_PARSED``, never run:
@@ -131,18 +131,189 @@ def _run_tree(pattern: ast.pattern) -> ast.Module:
     return module
 
 
+def _is_sequence(value: object) -> bool:
+    """Whether a sequence pattern can match *value*."""
+    match value:
+        case [*_]:
+            return True
+    return False
+
+
+def _is_mapping(value: object) -> bool:
+    """Whether a mapping pattern can match *value*."""
+    match value:
+        case {}:
+            return True
+    return False
+
+
+def _shell(node: ast.pattern) -> ast.pattern:
+    """Return *node* with ``_`` for every pattern inside it.
+
+    It matches what has the right shape, whatever the content: the class
+    and its attributes, the keys, the number of items.
+    """
+    shell = copy.copy(node)
+    anything = ast.copy_location(ast.MatchAs(), node)
+    if isinstance(shell, (ast.MatchSequence, ast.MatchMapping, ast.MatchClass)):
+        shell.patterns = [
+            part if isinstance(part, ast.MatchStar) else anything
+            for part in shell.patterns
+        ]
+    if isinstance(shell, ast.MatchClass):
+        shell.kwd_patterns = [anything for _ in shell.kwd_patterns]
+    return shell
+
+
+# Where a value differs (``fruits[1].color``), and how to say why: the
+# sentence is only built for the mismatch that is reported.
+_Mismatch = tuple[str, Callable[[], str]]
+
+
+class _Pattern:
+    """A compiled pattern, able to say which part of it does not match.
+
+    The whole pattern is tried first, as one ``match`` statement: that is
+    all a match costs. Only when it fails are its parts tried one by one,
+    to find the first that does not match. Every part is still judged by a
+    ``match`` statement.
+    """
+
+    def __init__(self, text: str, scope: dict[str, Any]) -> None:
+        self._scope = scope
+        self._compiled: dict[tuple[ast.pattern, bool], Callable[[Any], bool]] = {}
+        self._root = _parse_pattern(text)
+        self._matches(self._root)
+
+    def _matches(
+        self, node: ast.pattern, *, shell: bool = False
+    ) -> Callable[[Any], bool]:
+        """Return the function matching a value against *node*, or its shell."""
+        if (matches := self._compiled.get((node, shell))) is None:
+            tree = _run_tree(_shell(node) if shell else node)
+            try:
+                code = compile(tree, "<pattern>", "exec")
+            except (SyntaxError, ValueError, RecursionError) as error:
+                raise AssertionError(f"not a pattern: {error}") from None
+            exec(code, self._scope)  # noqa: S102  # pylint: disable=exec-used
+            matches = self._compiled[node, shell] = self._scope["__matches__"]
+        return matches
+
+    def __call__(self, value: Any) -> bool:
+        """Whether *value* matches.
+
+        Raises:
+            AssertionError: It does not, and a part of the pattern is to
+                blame.
+
+        """
+        if (mismatch := self.mismatch(self._root, value, "")) is None:
+            return True
+        path, reason = mismatch
+        if not path and not self._has_parts(self._root):
+            return False  # the whole pattern differs from the whole value
+        path = path.removeprefix(".")
+        raise AssertionError(f"{path}: {reason()}" if path else reason())
+
+    @staticmethod
+    def _has_parts(node: ast.pattern) -> bool:
+        return isinstance(node, (ast.MatchSequence, ast.MatchMapping, ast.MatchClass))
+
+    def mismatch(self, node: ast.pattern, value: Any, path: str) -> _Mismatch | None:
+        """Return the first part of *node* that *value* does not match."""
+        if self._matches(node)(value) or (
+            isinstance(node, ast.MatchOr)
+            and any(self.mismatch(part, value, path) is None for part in node.patterns)
+        ):
+            return None
+        if not self._has_parts(node):
+            return path, lambda: f"expected {ast.unparse(node)}, got {value!r}"
+        if not self._matches(node, shell=True)(value):
+            return path, lambda: self._wrong_shape(node, value)
+        for step, part, item in self._parts(node, value):
+            if (mismatch := self.mismatch(part, item, path + step)) is not None:
+                return mismatch
+        return None
+
+    def _parts(
+        self, node: ast.pattern, value: Any
+    ) -> Iterator[tuple[str, ast.pattern, Any]]:
+        """Yield the patterns inside *node*, each with its path and its value.
+
+        *value* already has the shape of *node*.
+        """
+        if isinstance(node, ast.MatchSequence):
+            shift = 0
+            for index, part in enumerate(node.patterns):
+                if isinstance(part, ast.MatchStar):
+                    shift = len(value) - len(node.patterns)
+                else:
+                    yield f"[{index + shift}]", part, value[index + shift]
+        elif isinstance(node, ast.MatchMapping):
+            for key_node, part in zip(node.keys, node.patterns, strict=True):
+                key = self._lookup(key_node)
+                yield f"[{key!r}]", part, value.get(key)
+        elif isinstance(node, ast.MatchClass):
+            names = self._attributes(node)
+            for name, part in zip(
+                names, node.patterns + node.kwd_patterns, strict=True
+            ):
+                if name is None:
+                    yield "", part, value
+                else:
+                    yield f".{name}", part, getattr(value, name)
+
+    def _attributes(self, node: ast.MatchClass) -> list[str | None]:
+        """Return the attribute each pattern of *node* is about, in order.
+
+        None is the value itself: ``int(5)``, like the other builtin
+        classes without ``__match_args__``.
+        """
+        names = getattr(self._lookup(node.cls), "__match_args__", (None,))
+        return [*names[: len(node.patterns)], *node.kwd_attrs]
+
+    def _lookup(self, node: ast.expr) -> Any:
+        """Return the value of a class name or of a key, without running it."""
+        if isinstance(node, ast.Name):
+            return self._scope[node.id]
+        if isinstance(node, ast.Attribute):
+            return getattr(self._lookup(node.value), node.attr)
+        return ast.literal_eval(node)
+
+    def _wrong_shape(self, node: ast.pattern, value: Any) -> str:
+        """Say why *value* does not even have the shape of *node*."""
+        kind = type(value).__name__
+        if isinstance(node, ast.MatchSequence):
+            if not _is_sequence(value):
+                return f"expected a list, got {kind}"
+            stars = sum(isinstance(part, ast.MatchStar) for part in node.patterns)
+            count = len(node.patterns) - stars
+            return (
+                f"expected {'at least ' if stars else ''}{count}"
+                f" item{'' if count == 1 else 's'}, got {len(value)}"
+            )
+        if isinstance(node, ast.MatchMapping):
+            if not _is_mapping(value):
+                return f"expected a dict, got {kind}"
+            keys = [self._lookup(key) for key in node.keys]
+            return f"no key {next(key for key in keys if key not in value)!r}"
+        assert isinstance(node, ast.MatchClass)
+        if not isinstance(value, self._lookup(node.cls)):
+            return f"expected {ast.unparse(node.cls)}, got {kind}"
+        missing = (
+            name
+            for name in self._attributes(node)
+            if name is not None and not hasattr(value, name)
+        )
+        return f"{kind} has no attribute {next(missing)!r}"
+
+
 def _compile_pattern(text: str, scope: dict[str, Any]) -> Callable[[Any], bool]:
-    """Return the function matching a subject against the pattern *text*.
+    """Return the function matching a value against the pattern *text*.
 
     *scope* holds the globals of the function: the names a pattern can use.
     """
-    try:
-        code = compile(_run_tree(_parse_pattern(text)), "<pattern>", "exec")
-    except (SyntaxError, ValueError, RecursionError) as error:
-        raise AssertionError(f"not a pattern: {error}") from None
-    exec(code, scope)  # noqa: S102  # pylint: disable=exec-used
-    matches: Callable[[Any], bool] = scope["__matches__"]
-    return matches
+    return _Pattern(text, scope)
 
 
 def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
@@ -175,6 +346,10 @@ def pattern_matcher(namespace: Mapping[str, Any]) -> Callable[[str, Any], bool]:
     A pattern cannot bind names (``case cat:`` would match anything) and
     cannot have a guard. A text that is not a valid pattern, or uses an
     unknown name, does not match: the failure says why.
+
+    On a mismatch, the matcher raises ``AssertionError`` naming the first
+    part that differs, ``fruits[1].color: expected 'green', got 'yellow'``.
+    It returns False when that would be the whole value.
 
     The text of a comment is never run as code. It is parsed, and refused
     unless it is one pattern made of literals, names and the pattern

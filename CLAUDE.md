@@ -100,6 +100,9 @@ regeneration.
   alone is moved into fixed code run without builtins. Keep it that way: a new node type
   must be argued for, and `test_pattern_matcher_never_runs_what_a_pattern_says` gets a
   case
+  - a mismatch raises AssertionError naming the first part that differs
+    (`fruits[1].color: expected 'green', got 'yellow'`); parts are only looked at once
+    the whole pattern failed, so a green run costs one `match`
 - `pattern_serializer(namespace, custom=)` — serializer writing a value as a pattern:
   literals, sequences, mappings, enum members, dataclasses in full; anything else as its
   closest class of the namespace; `custom(value, serialize)` first, for own types

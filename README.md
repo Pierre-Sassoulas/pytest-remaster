@@ -257,6 +257,14 @@ A pattern that stops matching fails the test, and `--remaster` replaces it with 
 serializer writes. A pattern cannot have a bare name (`case fruit:` would match
 anything) nor a guard; use `_` for "anything".
 
+The failure starts with the first part that differs, then shows both texts:
+
+```
+fruits.txt:1: fruit: size: expected 4, got 5
+  expected: Fruit(size=4)
+  got:      Fruit(name='apple', size=5)
+```
+
 - `pattern_namespace(*modules, **names)` gathers the builtin classes (`int`,
   `ValueError`), the classes of the modules you give, and your own names.
 - `pattern_serializer(names, custom=)` writes numbers, text, lists, dicts, enum members
@@ -269,7 +277,7 @@ The comment is never run as code: it is parsed and refused unless it is one patt
 without any call or f-string, and it only sees the names you gave. A comment that
 matches costs one match and no serialization. Your own matcher is any
 `matcher(expected_text, actual_value) -> bool`; it can raise `AssertionError` to explain
-a refusal, and must accept what the serializer writes.
+a refusal (`pattern_matcher` does), and must accept what the serializer writes.
 
 An expectation can depend on the Python version, with a condition before the key (`>`,
 `<`, `>=` or `<=`):
