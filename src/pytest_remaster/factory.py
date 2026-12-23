@@ -5,13 +5,16 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from pytest_remaster.comparison import Comparison
 from pytest_remaster.discovery import CaseData, discover_test_cases
 from pytest_remaster.golden_master import GoldenMaster, Output
+
+if TYPE_CHECKING:
+    from pytest_remaster.discovery import Marks
 
 
 def golden_case_test(
@@ -21,6 +24,7 @@ def golden_case_test(
     extractors: Mapping[str, Callable[[Any], Any] | Output],
     serializer: Callable[[Any], str] = str,
     comparison: Comparison | None = None,
+    marks: Marks | None = None,
 ) -> Callable[[CaseData, GoldenMaster], None]:
     """Build a parametrized golden-master test over case directories.
 
@@ -57,11 +61,14 @@ def golden_case_test(
     *serializer* and *comparison* are defaults for the extractors,
     exactly as in :meth:`GoldenMaster.check_each`. Without *comparison*,
     the one of the ``golden_master`` fixture applies.
+
+    *marks* gives each case its pytest marks, as in
+    :func:`discover_test_cases`.
     """
     cases_dir = Path(cases_dir)
     cached_runner = functools.cache(runner)
 
-    @pytest.mark.parametrize("case", discover_test_cases(cases_dir))
+    @pytest.mark.parametrize("case", discover_test_cases(cases_dir, marks=marks))
     def test_golden_case(case: CaseData, golden_master: GoldenMaster) -> None:
         results = cached_runner()
         if (name := case.input.name) not in results:

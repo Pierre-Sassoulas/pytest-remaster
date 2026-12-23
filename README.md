@@ -606,6 +606,46 @@ directory inside another one keeps its own name. `placeholders=` is accepted by
 `check()`, `check_all()`, `check_each()` and `check_inline()`; a `matcher` receives the
 expected value with the current values put back.
 
+## Known bugs: expected files that keep the right answer
+
+Sometimes an expected file holds the right answer and the code is still wrong, for
+example while a bug is open. Mark the test `xfail`: a test expected to fail never writes
+its expected files, even under `--remaster`, so the right answer is never replaced by
+the wrong one.
+
+```python
+@pytest.mark.xfail(reason="the monkey eats the banana", strict=True)
+def test_monkey(golden_master: GoldenMaster) -> None:
+    golden_master.check(what_the_monkey_leaves(), Path(__file__).parent / "banana.txt")
+```
+
+With `strict=True`, the test starts failing the day the bug is fixed: remove the marker
+then. An `xfail` added while the test runs (`request.applymarker`) counts too.
+
+With discovered cases, let each case say it is a known bug. `marks=` receives the path
+of every case and returns its pytest marks, so the test itself stays a plain loop:
+
+```python
+def known_bug(path: Path) -> pytest.MarkDecorator | tuple[()]:
+    reason = path / "known_bug.txt"
+    if not reason.exists():
+        return ()
+    return pytest.mark.xfail(reason=reason.read_text(), strict=True)
+
+
+@pytest.mark.parametrize("case", discover_test_cases(CASES_DIR, marks=known_bug))
+def test_fruit(case: CaseData, golden_master: GoldenMaster) -> None:
+    golden_master.check(eat(case.input), case.expected(suffix=".txt"))
+```
+
+`marks=` is accepted by `discover_test_cases()`, `discover_test_files()` and
+`golden_case_test()`.
+
+To keep a single file as it is without marking the whole test, pass `remaster=False`:
+that call never writes, and the other checks of the test still follow `--remaster`.
+`remaster=` is accepted by `check()`, `check_all()`, `check_each()` and
+`check_inline()`.
+
 ## Version-specific expected files with `dimensions`
 
 When expected output varies by Python version, platform, or implementation, use

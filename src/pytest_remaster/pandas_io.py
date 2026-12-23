@@ -20,7 +20,8 @@ import numpy as np
 import pandas as pd
 
 from pytest_remaster.comparison import Comparison
-from pytest_remaster.golden_master import Output, json_serializer
+from pytest_remaster.golden_master import Output
+from pytest_remaster.serializers import json_serializer
 
 
 def dataframe_serializer(float_format: str = "%.6g") -> Callable[[pd.DataFrame], str]:

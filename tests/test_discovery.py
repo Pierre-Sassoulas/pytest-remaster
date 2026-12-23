@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tests.helpers import InnerTest
 
 
@@ -70,3 +72,64 @@ def test_discover_test_files(inner_test: InnerTest) -> None:
             ids = [p.id for p in py_files]
             assert sorted(ids) == ["a.py", "sub/c.py"]
         """).run(passed=1)
+
+
+def test_discover_test_cases_marks(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
+    """A case's own file decides its marks; the test body stays a plain loop."""
+    cases = pytester.mkdir("cases")
+    for fruit in ("apple", "banana"):
+        (cases / fruit).mkdir()
+        (cases / fruit / "expected.txt").write_text(f"{fruit}\n")
+    (cases / "banana" / "known_bug.txt").write_text("the monkey ate it")
+    result = inner_test("""
+        from pathlib import Path
+
+        import pytest
+
+        from pytest_remaster import discover_test_cases
+
+        def known_bug(path):
+            reason = path / "known_bug.txt"
+            if not reason.exists():
+                return ()
+            return pytest.mark.xfail(reason=reason.read_text(), strict=True)
+
+        @pytest.mark.parametrize(
+            "case",
+            discover_test_cases(Path(__file__).parent / "cases", marks=known_bug),
+        )
+        def test_fruit(case, golden_master):
+            eaten = case.input.name == "banana"
+            golden_master.check(
+                "peel" if eaten else case.input.name, case.expected(suffix=".txt")
+            )
+        """).run("--remaster", "-rx", passed=1, xfailed=1)
+    result.stdout.fnmatch_lines(["*XFAIL*banana*the monkey ate it"])
+    assert (cases / "banana" / "expected.txt").read_text() == "banana\n"
+
+
+def test_discover_test_files_marks(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
+    pytester.makefile(".txt", apple="", banana="")
+    inner_test("""
+        from pathlib import Path
+
+        import pytest
+
+        from pytest_remaster import discover_test_files
+
+        def skip_banana(path):
+            if "banana" in path.name:
+                return [pytest.mark.skip(reason="no banana")]
+            return []
+
+        @pytest.mark.parametrize(
+            "case",
+            discover_test_files(Path(__file__).parent, "*.txt", marks=skip_banana),
+        )
+        def test_fruit(case):
+            pass
+        """).run(passed=1, skipped=1)

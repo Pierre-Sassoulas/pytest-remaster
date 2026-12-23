@@ -24,7 +24,7 @@ layers =
     factory | pandas_io | patching | plugin
     golden_master
     placement
-    comparison | discovery | inline | matchers | reporting
+    comparison | discovery | inline | matchers | pinning | reporting | serializers
 
 [importlinter:contract:stdlib-pure-core]
 name = Only pandas_io may import pandas (the core stays stdlib-pure)
@@ -38,9 +38,11 @@ source_modules =
     pytest_remaster.inline
     pytest_remaster.matchers
     pytest_remaster.patching
+    pytest_remaster.pinning
     pytest_remaster.placement
     pytest_remaster.plugin
     pytest_remaster.reporting
+    pytest_remaster.serializers
 # Checks each module itself, so ``pytest_remaster`` means ``__init__`` only.
 as_packages = False
 forbidden_modules =

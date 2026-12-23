@@ -10,10 +10,13 @@ regeneration.
 - `src/pytest_remaster/comparison.py` — `Comparison`
 - `src/pytest_remaster/discovery.py` — `CaseData`, `discover_test_cases`,
   `discover_test_files`
-- `src/pytest_remaster/golden_master.py` — `GoldenMaster`, `MalformedTestCase`,
-  normalizers
+- `src/pytest_remaster/golden_master.py` — `GoldenMaster`, `MalformedTestCase`, `Output`
+- `src/pytest_remaster/serializers.py` — `json_serializer`, `mock_calls_serializer`,
+  `json_normalizer`, `whitespace_normalizer`
 - `src/pytest_remaster/reporting.py` — `Report`: failure messages, `collecting()` state,
   list of updated files
+- `src/pytest_remaster/pinning.py` — `Pin`: whether the running check may write, and why
+  not (`remaster=False`, `xfail`)
 - `src/pytest_remaster/inline.py` — `InlineLine`, parsing and rewriting of
   `# key: value` expectation comments
 - `src/pytest_remaster/placement.py` — `remaster_comments`: what remaster writes for
@@ -43,6 +46,7 @@ regeneration.
 - `tests/test_inline_matcher.py` — Tests for check_inline(matcher=) and pattern_matcher
 - `tests/test_placement.py` — Tests for check_inline(max_width=) (via pytester)
 - `tests/test_placeholders.py` — Tests for placeholders= (via pytester)
+- `tests/test_pinned.py` — Tests for remaster=False on one check call (via pytester)
 - `tests/test_pandas_io.py` — Tests for pandas helpers (importorskip pandas)
 - `tests/test_tolerance_matcher.py` — Tests for tolerance_matcher (direct calls; it is a
   pure function, pytester only for the fixture integration test)
@@ -104,6 +108,10 @@ regeneration.
       the serializer writes must match too, else ValueError
   - `placeholders={"name": value}` — on every check method: a machine-dependent value is
     written as `{{ name }}` and read back as the current value (longest value first)
+  - `remaster=False` — on every check method: that call never writes its files, even
+    under `--remaster`; a mismatch fails with the fixture's diff settings
+  - A test marked `xfail` (static, run-time or condition true) never writes any file,
+    even under `--remaster`: the golden keeps the right answer to the known bug
 - `pattern_matcher(namespace)` — matcher for `check_inline`: the comment is a `case`
   pattern of a `match` statement, evaluated with the names of `namespace`; no capture
   (bare name), no guard. The text is never compiled as written: it is parsed, every node
@@ -135,11 +143,12 @@ regeneration.
     extension
 - `PatchRegistry` — `add_file_patch()` for file→mock mappings, `add_patch()` for plain
   mocks, `patcher.mock()` context manager yields dict with loaded data + mock objects
-- `golden_case_test(cases_dir, runner, extractors=, ...)` — ready-made parametrized test
-  factory: leaf dirs → nodes, cached zero-arg runner keyed by case name, collecting()
-  per case, clear failure for missing results
-- `discover_test_cases(base_dir)` — leaf directories → `CaseData`
-- `discover_test_files(base_dir, pattern)` — files by glob → `CaseData`
+- `golden_case_test(cases_dir, runner, extractors=, marks=, ...)` — ready-made
+  parametrized test factory: leaf dirs → nodes, cached zero-arg runner keyed by case
+  name, collecting() per case, clear failure for missing results
+- `discover_test_cases(base_dir, is_case=, marks=)` — leaf directories → `CaseData`;
+  `marks(path)` returns the case's pytest marks (e.g. xfail read from a case file)
+- `discover_test_files(base_dir, pattern, marks=)` — files by glob → `CaseData`
 - `json_normalizer`, `whitespace_normalizer` — opt-in normalizers for
   `Comparison(normalizers=[...])`
 - `json_serializer(indent=, sort_keys=, ensure_ascii=)` — JSON serializer factory

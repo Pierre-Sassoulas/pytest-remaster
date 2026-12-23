@@ -9,11 +9,7 @@ from pytest_remaster.golden_master import (
     GoldenMaster,
     MalformedTestCase,
     Output,
-    json_normalizer,
-    json_serializer,
-    mock_calls_serializer,
     resolve_with_override,
-    whitespace_normalizer,
 )
 from pytest_remaster.inline import InlineLine
 from pytest_remaster.matchers import Tolerance, ToleranceSpec, tolerance_matcher
@@ -23,6 +19,12 @@ from pytest_remaster.patterns import (
     pattern_matcher,
     pattern_namespace,
     pattern_serializer,
+)
+from pytest_remaster.serializers import (
+    json_normalizer,
+    json_serializer,
+    mock_calls_serializer,
+    whitespace_normalizer,
 )
 
 if TYPE_CHECKING:

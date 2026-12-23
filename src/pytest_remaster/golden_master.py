@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import itertools
-import json
 import re
 import sys
 import warnings
@@ -29,94 +28,29 @@ from pytest_remaster.inline import (
     read_lines,
     write_lines,
 )
+from pytest_remaster.pinning import Pin
 from pytest_remaster.placement import InlineFinder, only_follows, remaster_comments
 from pytest_remaster.reporting import Report
+from pytest_remaster.serializers import (
+    json_normalizer,
+    json_serializer,
+    mock_calls_serializer,
+    whitespace_normalizer,
+)
 
 if TYPE_CHECKING:
     from _pytest.config import Config
 
-
-def _normalize_whitespace(text: str) -> str:
-    # splitlines already ends a line at \r\n and \r.
-    return "\n".join([line.rstrip() for line in text.splitlines()]).rstrip()
-
-
-whitespace_normalizer = _normalize_whitespace
-"""Built-in normalizer that strips trailing whitespace per line and
-normalizes line endings to ``\\n``. Opt-in via
-``Comparison(normalizers=[whitespace_normalizer])``."""
-
-
-def _json_normalizer(text: str) -> str:
-    return json.dumps(json.loads(text), indent=2, sort_keys=True, ensure_ascii=False)
-
-
-json_normalizer = _json_normalizer
-"""Built-in normalizer for JSON files. Re-parses and re-serializes with
-consistent formatting. Opt-in via
-``Comparison(normalizers=[json_normalizer])``."""
-
-
-def json_serializer(
-    *, indent: int = 2, sort_keys: bool = True, ensure_ascii: bool = False
-) -> Callable[[Any], str]:
-    """Return a serializer writing a value as human-reviewable JSON.
-
-    The counterpart of ``deserializer=json.loads`` for numeric goldens::
-
-        golden_master.check(
-            metrics,
-            golden_dir / "nominal.metrics.json",
-            serializer=json_serializer(),
-            comparison=Comparison(
-                deserializer=json.loads,
-                matcher=tolerance_matcher(TOLERANCES),
-                roundtrip=True,
-            ),
-        )
-
-    Args:
-        indent: Indentation level. Default: 2.
-        sort_keys: Sort object keys for a stable diff. Default: True.
-        ensure_ascii: Escape non-ASCII characters. Default: False.
-
-    """
-
-    def _serialize(value: Any) -> str:
-        return json.dumps(
-            value, indent=indent, sort_keys=sort_keys, ensure_ascii=ensure_ascii
-        )
-
-    return _serialize
-
-
-def mock_calls_serializer(name: str) -> Callable[[Any], str]:
-    """Return a serializer that formats a mock's ``call_args_list``.
-
-    Usage::
-
-        golden_master.check(
-            mock_obj.call_args_list,
-            expected_path,
-            serializer=mock_calls_serializer("subprocess"),
-        )
-
-    Produces one line per call, e.g.::
-
-        subprocess(['sudo', 'reboot'], check=True)
-        subprocess(['echo', 'done'])
-
-    """
-
-    def _serialize(call_args_list: Any) -> str:
-        lines = []
-        for call in call_args_list:
-            parts = [repr(a) for a in call.args]
-            parts.extend(f"{k}={v!r}" for k, v in call.kwargs.items())
-            lines.append(f"{name}({', '.join(parts)})")
-        return "\n".join(lines)
-
-    return _serialize
+__all__ = [
+    "GoldenMaster",
+    "MalformedTestCase",
+    "Output",
+    "json_normalizer",
+    "json_serializer",
+    "mock_calls_serializer",
+    "resolve_with_override",
+    "whitespace_normalizer",
+]
 
 
 def _placeholder_pairs(placeholders: Mapping[str, str] | None) -> list[tuple[str, str]]:
@@ -332,9 +266,11 @@ class GoldenMaster:
         elif request is not None:
             config = request.config
         self.comparison = comparison or Comparison()
-        self._remaster = remaster
+        self._pin = Pin(remaster, request.node if request else None)
         self._split = split
-        self._report = Report(config, request.node.nodeid if request else None)
+        self._report = Report(
+            config, request.node.nodeid if request else None, self._pin
+        )
 
     @contextmanager
     def collecting(self) -> Generator[None]:
@@ -376,6 +312,7 @@ class GoldenMaster:
         serializer: Callable[[Any], str] = str,
         comparison: Comparison | None = None,
         placeholders: Mapping[str, str] | None = None,
+        remaster: bool = True,
     ) -> None:
         """Compare one actual value against one expected file.
 
@@ -398,32 +335,38 @@ class GoldenMaster:
                 home directory). The value is written to the expected
                 file as ``{{ name }}``, and read back as the current
                 value, so the file is the same everywhere.
+            remaster: Set to False so this call never rewrites its files,
+                even under ``--remaster``: a mismatch always fails, with
+                the fixture's usual diff. For a file that must keep a
+                value the code does not produce yet, such as the right
+                answer to a known bug.
 
         """
-        expected_path = Path(expected_path)
-        comparison = comparison or self.comparison
-        if override_path is not None and dimensions is not None:
-            msg = "override_path and dimensions are mutually exclusive"
-            raise ValueError(msg)
+        with self._pin.holding(remaster):
+            expected_path = Path(expected_path)
+            comparison = comparison or self.comparison
+            if override_path is not None and dimensions is not None:
+                msg = "override_path and dimensions are mutually exclusive"
+                raise ValueError(msg)
 
-        chain = self._resolve_chain(expected_path, override_path, dimensions)
-        actual_value, actual_str = self._resolve_actual(
-            actual, expected_path, serializer
-        )
-        matcher = comparison.matcher_for(actual_str)
-        self._check_resolved(
-            actual_value,
-            _hide_dynamic(actual_str, placeholders),
-            expected_path,
-            chain,
-            dimensions=dimensions,
-            split=self._split_keys(dimensions),
-            normalizer=comparison.normalize if comparison.normalizers else None,
-            deserializer=self._reading_dynamic(
-                comparison.deserializer, matcher, placeholders
-            ),
-            matcher=matcher,
-        )
+            chain = self._resolve_chain(expected_path, override_path, dimensions)
+            actual_value, actual_str = self._resolve_actual(
+                actual, expected_path, serializer
+            )
+            matcher = comparison.matcher_for(actual_str)
+            self._check_resolved(
+                actual_value,
+                _hide_dynamic(actual_str, placeholders),
+                expected_path,
+                chain,
+                dimensions=dimensions,
+                split=self._split_keys(dimensions),
+                normalizer=comparison.normalize if comparison.normalizers else None,
+                deserializer=self._reading_dynamic(
+                    comparison.deserializer, matcher, placeholders
+                ),
+                matcher=matcher,
+            )
 
     @staticmethod
     def _reading_dynamic(
@@ -504,7 +447,7 @@ class GoldenMaster:
             write_path = _split_target(expected_path, dimensions, compare_path, split)
         else:
             write_path = compare_path
-        if self._remaster:
+        if self._pin.writing:
             self._remaster_file(
                 normalizer(actual_str) if normalizer else actual_str,
                 expected_str,
@@ -595,6 +538,7 @@ class GoldenMaster:
         serializer: Callable[[Any], str] = str,
         comparison: Comparison | None = None,
         placeholders: Mapping[str, str] | None = None,
+        remaster: bool = True,
     ) -> None:
         """Run a function on a case and check named outputs.
 
@@ -608,6 +552,7 @@ class GoldenMaster:
             serializer: Converts each value to string. Default: str().
             comparison: How each value is compared. See check().
             placeholders: Dynamic values stored as ``{{ name }}``. See check().
+            remaster: False to never rewrite this call's files. See check().
 
         *serializer* and *comparison* are defaults; an :class:`Output` with
         its own replaces them for that output.
@@ -627,6 +572,7 @@ class GoldenMaster:
                 serializer=output.serializer or serializer,
                 comparison=output.comparison or comparison,
                 placeholders=placeholders,
+                remaster=remaster,
             )
 
     def check_inline(
@@ -642,6 +588,7 @@ class GoldenMaster:
         version: tuple[int, ...] = sys.version_info[:3],
         max_width: int | None = None,
         placeholders: Mapping[str, str] | None = None,
+        remaster: bool = True,
     ) -> None:
         """Compare actual values against expectations written in the input file.
 
@@ -702,6 +649,7 @@ class GoldenMaster:
                 then read the file again, not reuse what it read before.
                 Default: every comment stays where it is.
             placeholders: Dynamic values stored as ``{{ name }}``. See check().
+            remaster: False to never rewrite the comments. See check().
 
         A comment may be about another line than its own: ``# +1: total: 5``
         is about the next line, ``# -2: total: 5`` about the line two
@@ -720,13 +668,6 @@ class GoldenMaster:
             version,
             after_code=key_pattern is not None,
         )
-        lines = read_lines(path)
-        if not has_expectation(lines, finder.pattern, finder.after_code):
-            raise MalformedTestCase(
-                f"{path} — no inline expectation found (looked for "
-                + inline_keys(extractors, key_pattern, comment)
-                + ")"
-            )
 
         def check(lines: list[str]) -> InlineChanges:
             return inline_changes(
@@ -740,9 +681,29 @@ class GoldenMaster:
                 update=_inline_update(matcher, serializer, placeholders),
             )
 
+        with self._pin.holding(remaster):
+            lines = read_lines(path)
+            if not has_expectation(lines, finder.pattern, finder.after_code):
+                raise MalformedTestCase(
+                    f"{path} — no inline expectation found (looked for "
+                    + inline_keys(extractors, key_pattern, comment)
+                    + ")"
+                )
+            self._check_lines(path, lines, finder, max_width, check=check)
+
+    def _check_lines(
+        self,
+        path: Path,
+        lines: list[str],
+        finder: InlineFinder,
+        max_width: int | None,
+        *,
+        check: Callable[[list[str]], InlineChanges],
+    ) -> None:
+        """Report what *check* finds in *lines*, or rewrite *path*."""
         if not (changed := check(lines)):
             return
-        if self._remaster:
+        if self._pin.writing:
             self._remaster_inline(
                 path,
                 remaster_comments(path, lines, finder, changed, max_width),
@@ -862,7 +823,7 @@ class GoldenMaster:
                 candidate_content = normalizer(candidate_content)
             if current_content != candidate_content:
                 continue
-            if self._remaster:
+            if self._pin.writing:
                 current.unlink()
                 self._report.updated.append(f"deleted (redundant): {current}")
             else:
@@ -881,6 +842,7 @@ class GoldenMaster:
         comparison: Comparison | None = None,
         placeholders: Mapping[str, str] | None = None,
         suffix: str = "",
+        remaster: bool = True,
     ) -> None:
         """Compare multiple actuals against expected_0, expected_1, ... files.
 
@@ -891,31 +853,33 @@ class GoldenMaster:
             comparison: How each value is compared. See check().
             placeholders: Dynamic values stored as ``{{ name }}``. See check().
             suffix: File extension (e.g. ``".json"``, ``".txt"``).
+            remaster: False to never rewrite the files. See check().
 
         """
-        directory = Path(directory)
-        if callable(actuals) and not isinstance(actuals, list):
-            try:
-                actuals = list(actuals())
-            except FileNotFoundError as exc:
-                raise MalformedTestCase(
-                    f"{directory} — {exc.filename or exc}\n"
-                    f"  (directory was discovered as a test case"
-                    f" but appears malformed)"
-                ) from exc
+        with self._pin.holding(remaster):
+            directory = Path(directory)
+            if callable(actuals) and not isinstance(actuals, list):
+                try:
+                    actuals = list(actuals())
+                except FileNotFoundError as exc:
+                    raise MalformedTestCase(
+                        f"{directory} — {exc.filename or exc}\n"
+                        f"  (directory was discovered as a test case"
+                        f" but appears malformed)"
+                    ) from exc
 
-        existing = self._existing_expected(directory, suffix)
+            existing = self._existing_expected(directory, suffix)
 
-        for i, actual in enumerate(actuals):
-            self.check(
-                actual,
-                directory / f"expected_{i}{suffix}",
-                serializer=serializer,
-                comparison=comparison,
-                placeholders=placeholders,
-            )
+            for i, actual in enumerate(actuals):
+                self.check(
+                    actual,
+                    directory / f"expected_{i}{suffix}",
+                    serializer=serializer,
+                    comparison=comparison,
+                    placeholders=placeholders,
+                )
 
-        self._trim_extra_expected(len(actuals), existing)
+            self._trim_extra_expected(len(actuals), existing)
 
     @staticmethod
     def _existing_expected(directory: Path, suffix: str) -> list[Path]:
@@ -935,7 +899,7 @@ class GoldenMaster:
         """Delete (remaster) or report expected files beyond *count*."""
         if count >= len(existing):
             return
-        if self._remaster:
+        if self._pin.writing:
             for extra in existing[count:]:
                 extra.unlink()
                 self._report.updated.append(f"deleted: {extra}")

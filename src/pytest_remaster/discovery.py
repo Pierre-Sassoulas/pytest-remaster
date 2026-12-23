@@ -11,7 +11,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from _pytest.mark.structures import ParameterSet
+    from collections.abc import Collection
+
+    from _pytest.mark.structures import MarkDecorator, ParameterSet
+
+    Marks = Callable[[Path], "MarkDecorator | Collection[MarkDecorator]"]
 
 
 @dataclass(frozen=True, repr=False)
@@ -52,8 +56,20 @@ def _case_id(path: Path, root: Path) -> str:
     return os.path.relpath(path, root)
 
 
+def _param(path: Path, root: Path, marks: Marks | None) -> ParameterSet:
+    """Return the pytest parameter of one case, with its marks if any."""
+    return pytest.param(
+        CaseData(input=path),
+        id=_case_id(path, root),
+        marks=marks(path) if marks else (),
+    )
+
+
 def discover_test_cases(
-    base_dir: str | Path, *, is_case: Callable[[Path], bool] = _is_leaf_directory
+    base_dir: str | Path,
+    *,
+    is_case: Callable[[Path], bool] = _is_leaf_directory,
+    marks: Marks | None = None,
 ) -> list[ParameterSet]:
     """Find test case directories under base_dir.
 
@@ -61,39 +77,41 @@ def discover_test_cases(
         base_dir: Root directory to search.
         is_case: Predicate that returns True if a directory is a test case.
             Default: directories containing only files (leaf directories).
+        marks: Optional function receiving a case path and returning the
+            pytest marks of that case (one mark, or a collection, empty for
+            none): e.g. a ``pytest.mark.xfail`` read from a file of the
+            case. A test marked xfail never remasters its files.
 
     Returns ``pytest.param(CaseData(...), id=relative_path)`` for each case,
     ready to use with ``@pytest.mark.parametrize``.
 
     """
     base_dir = Path(base_dir)
-    return _discover_test_cases_recursive(base_dir, base_dir, is_case)
+    return _discover_test_cases_recursive(base_dir, base_dir, is_case, marks)
 
 
 def _discover_test_cases_recursive(
-    base_dir: Path, root: Path, is_case: Callable[[Path], bool]
+    base_dir: Path, root: Path, is_case: Callable[[Path], bool], marks: Marks | None
 ) -> list[ParameterSet]:
     result: list[ParameterSet] = []
     for entry in sorted(base_dir.iterdir()):
         if not entry.is_dir():
             continue
         if is_case(entry):
-            result.append(pytest.param(CaseData(input=entry), id=_case_id(entry, root)))
+            result.append(_param(entry, root, marks))
         else:
-            result.extend(_discover_test_cases_recursive(entry, root, is_case))
+            result.extend(_discover_test_cases_recursive(entry, root, is_case, marks))
     return result
 
 
 def discover_test_files(
-    base_dir: str | Path, pattern: str = "*.py"
+    base_dir: str | Path, pattern: str = "*.py", *, marks: Marks | None = None
 ) -> list[ParameterSet]:
     """Find files matching a glob pattern under base_dir.
 
     Returns ``pytest.param(CaseData(input=path), id=relative_path)`` for each
-    matching file, ready to use with ``@pytest.mark.parametrize``.
+    matching file, ready to use with ``@pytest.mark.parametrize``. *marks*
+    gives each file its pytest marks, as in :func:`discover_test_cases`.
     """
     base_dir = Path(base_dir)
-    return [
-        pytest.param(CaseData(input=p), id=_case_id(p, base_dir))
-        for p in sorted(base_dir.rglob(pattern))
-    ]
+    return [_param(p, base_dir, marks) for p in sorted(base_dir.rglob(pattern))]

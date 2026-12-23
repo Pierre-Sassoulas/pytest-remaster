@@ -15,6 +15,8 @@ import pytest
 if TYPE_CHECKING:
     from _pytest.config import Config
 
+    from pytest_remaster.pinning import Pin
+
 
 class Report:
     """Fail the test on a mismatch, or once its expected files were updated.
@@ -22,15 +24,21 @@ class Report:
     ``updated`` lists what was written or deleted, one line per file.
     """
 
-    def __init__(self, config: Config | None = None, nodeid: str | None = None) -> None:
+    def __init__(self, config: Config | None, nodeid: str | None, pin: Pin) -> None:
         self.updated: list[str] = []
         self._config = config
         self._nodeid = nodeid
+        self._pin = pin
         self._collecting_depth = 0
         self._mismatches: list[str] = []
 
     def hint(self, action: str) -> str:
-        """Tell how to fix a mismatch, with the command when the test is known."""
+        """Tell how to fix a mismatch, with the command when the test is known.
+
+        By hand when the running check is pinned: remaster would not write.
+        """
+        if self._pin.reason is not None:
+            return f"{self._pin.reason}: {action} by hand."
         if self._config is None or self._nodeid is None:
             return f"Run with --remaster to {action}."
         # The id starts at the root of the project, the command is pasted in

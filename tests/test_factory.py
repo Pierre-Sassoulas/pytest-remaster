@@ -91,3 +91,30 @@ def test_factory_drifting_case_does_not_hide_others(
         "*Mismatch at *expected.txt:*",
         "*Mismatch at *expected.log:*",
     ])
+
+
+def test_factory_marks(pytester: pytest.Pytester, inner_test: InnerTest) -> None:
+    """golden_case_test passes marks= on to discovery."""
+    cases = pytester.mkdir("cases")
+    for fruit in ("apple", "banana"):
+        (cases / fruit).mkdir()
+        (cases / fruit / "expected.txt").write_text(f"{fruit}\n")
+    inner_test("""
+        from pathlib import Path
+
+        import pytest
+
+        from pytest_remaster import golden_case_test
+
+        test_fruits = golden_case_test(
+            Path(__file__).parent / "cases",
+            lambda: {"apple": "apple", "banana": "peel"},
+            extractors={".txt": lambda fruit: fruit},
+            marks=lambda path: (
+                pytest.mark.xfail(reason="eaten", strict=True)
+                if path.name == "banana"
+                else ()
+            ),
+        )
+        """).run("--remaster", passed=1, xfailed=1)
+    assert (cases / "banana" / "expected.txt").read_text() == "banana\n"

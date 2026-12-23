@@ -102,7 +102,9 @@ def golden_master(
     """Golden master comparison fixture.
 
     Yields a GoldenMaster instance. At teardown, fails if any golden
-    masters were updated during the test (remaster mode).
+    masters were updated during the test (remaster mode). A test expected
+    to fail (``xfail``) never writes its golden masters, even under
+    ``--remaster``: they hold the right answer, not the current output.
     """
     # pylint: disable-next=import-outside-toplevel
     from pytest_remaster.golden_master import GoldenMaster
