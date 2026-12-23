@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import InnerTest
+
 
 def _write(pytester: pytest.Pytester, name: str, content: str) -> Path:
     """Write *content* as it is (``makefile`` would strip the last newline)."""
@@ -87,13 +89,14 @@ def test_remaster_keeps_line_endings(pytester: pytest.Pytester) -> None:
     assert sums.read_bytes() == b"2 + 3  # total: 5\r\n4 * 2  # total: 8\r\n"
 
 
-def test_several_keys_on_one_line_share_the_runner(pytester: pytest.Pytester) -> None:
+def test_several_keys_on_one_line_share_the_runner(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """The runner runs once per line; each key reads what it needs from it."""
     words = _write(
         pytester, "words.txt", "apple  # shout: APPLE  # size: 4\nkiwi  #size:4\n"
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
 
         WORDS = Path(__file__).parent / "words.txt"
@@ -111,17 +114,16 @@ def test_several_keys_on_one_line_share_the_runner(pytester: pytest.Pytester) ->
                 (1, "apple", {"shout": "APPLE", "size": "4"}),
                 (2, "kiwi", {"size": "4"}),
             ]
-        """
-    )
-    pytester.runpytest("--remaster").assert_outcomes(passed=1, errors=1)
+        """).run("--remaster", passed=1, errors=1)
     assert words.read_text() == "apple  # shout: APPLE  # size: 5\nkiwi  #size:4\n"
 
 
-def test_custom_comment_marker_and_serializer(pytester: pytest.Pytester) -> None:
+def test_custom_comment_marker_and_serializer(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """Files in another language pick their own comment marker."""
     _write(pytester, "fruits.js", "apple // size: <5>\n# size: ignored\n")
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
 
         def test_fruits(golden_master):
@@ -131,17 +133,16 @@ def test_custom_comment_marker_and_serializer(pytester: pytest.Pytester) -> None
                 serializer=lambda value: f"<{value}>",
                 comment="//",
             )
-        """
-    )
-    pytester.runpytest("--no-remaster").assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_mismatches_are_collected(pytester: pytest.Pytester) -> None:
+def test_mismatches_are_collected(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """Inside collecting(), a wrong comment does not hide the next check."""
     _write(pytester, "sums.txt", "2 + 3  # total: 6\n")
     _write(pytester, "more.txt", "1 + 1  # total: 3\n")
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         HERE = Path(__file__).parent
@@ -152,10 +153,7 @@ def test_mismatches_are_collected(pytester: pytest.Pytester) -> None:
                     golden_master.check_inline(
                         HERE / name, {"total": lambda line: eval(line.code)}
                     )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines([
         "*2 golden master mismatches:*",
         "*sums.txt:1: total: expected '6', got '5'",
@@ -174,39 +172,35 @@ def test_file_without_expectation_is_malformed(pytester: pytest.Pytester) -> Non
     ])
 
 
-def test_value_must_fit_on_one_line(pytester: pytest.Pytester) -> None:
+def test_value_must_fit_on_one_line(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """A value spanning lines cannot live in a comment."""
     _write(pytester, "sums.txt", "2 + 3  # total: 5\n")
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def test_sums(golden_master):
             golden_master.check_inline(
                 Path(__file__).parent / "sums.txt", {"total": lambda line: "5\\n6"}
             )
-        """
-    )
-    result = pytester.runpytest("--remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--remaster", failed=1)
     result.stdout.fnmatch_lines([
         "*ValueError: *sums.txt:1: an inline expectation must fit on one line*"
     ])
 
 
-def test_extractors_are_required(pytester: pytest.Pytester) -> None:
+def test_extractors_are_required(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """Without any key there is nothing to look for."""
     _write(pytester, "sums.txt", "2 + 3  # total: 5\n")
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def test_sums(golden_master):
             golden_master.check_inline(Path(__file__).parent / "sums.txt", {})
-        """
-    )
-    result = pytester.runpytest("--remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--remaster", failed=1)
     result.stdout.fnmatch_lines(["*ValueError: check_inline needs at least one*"])
 
 
@@ -363,21 +357,19 @@ def test_key_pattern_without_expectation_is_malformed(
     result.stdout.fnmatch_lines(["*MalformedTestCase: *no inline expectation found*"])
 
 
-def test_key_pattern_and_mapping_are_exclusive(pytester: pytest.Pytester) -> None:
+def test_key_pattern_and_mapping_are_exclusive(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """A mapping lists its keys; a pattern needs one function."""
     _write(pytester, "sums.txt", "2 + 3  # total: 5\n")
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def test_sums(golden_master):
             golden_master.check_inline(
                 Path(__file__).parent / "sums.txt", {"total": len}, key_pattern="x"
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines(["*ValueError: check_inline takes either a mapping*"])
 
 

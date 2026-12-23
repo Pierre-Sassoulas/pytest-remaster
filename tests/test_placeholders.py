@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.helpers import InnerTest
+
 TEST_BASKET = """
     from pathlib import Path
 
@@ -45,10 +47,9 @@ def test_hardcoded_dynamic_value_is_a_mismatch(pytester: pytest.Pytester) -> Non
     result.stdout.fnmatch_lines(["*+apples are in {{ here }}/basket"])
 
 
-def test_longest_value_wins(pytester: pytest.Pytester) -> None:
+def test_longest_value_wins(pytester: pytest.Pytester, inner_test: InnerTest) -> None:
     """A directory inside another one is not cut in two."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
 
         def test_basket(golden_master):
@@ -57,18 +58,17 @@ def test_longest_value_wins(pytester: pytest.Pytester) -> None:
                 Path(__file__).parent / "expected.txt",
                 placeholders={"home": "/home/cat", "garden": "/home/cat/garden"},
             )
-        """
-    )
-    pytester.runpytest("--remaster").assert_outcomes(passed=1, errors=1)
+        """).run("--remaster", passed=1, errors=1)
     expected = pytester.path / "expected.txt"
     assert expected.read_text() == "{{ garden }}/apple and {{ home }}/ball\n"
 
 
-def test_matcher_gets_the_current_value(pytester: pytest.Pytester) -> None:
+def test_matcher_gets_the_current_value(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """The matcher compares real values, not markers."""
     (pytester.path / "expected.json").write_text('{"apples": 3, "dir": "{{ here }}"}')
-    pytester.makepyfile(
-        """
+    inner_test("""
         import json
         from pathlib import Path
 
@@ -89,16 +89,15 @@ def test_matcher_gets_the_current_value(pytester: pytest.Pytester) -> None:
                 placeholders={"here": str(HERE)},
             )
             assert SEEN == [{"dir": str(HERE), "apples": 3}]
-        """
-    )
-    pytester.runpytest("--no-remaster").assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_placeholders_in_check_all_and_check_each(pytester: pytest.Pytester) -> None:
+def test_placeholders_in_check_all_and_check_each(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """The other check methods hand the placeholders down."""
     (pytester.path / "case").mkdir()
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
         from pytest_remaster import CaseData
 
@@ -113,20 +112,19 @@ def test_placeholders_in_check_all_and_check_each(pytester: pytest.Pytester) -> 
                 extractors={".txt": str},
                 placeholders=names,
             )
-        """
-    )
-    pytester.runpytest("--remaster").assert_outcomes(passed=1, errors=1)
+        """).run("--remaster", passed=1, errors=1)
     case = pytester.path / "case"
     assert (case / "expected_0").read_text() == "{{ case }}/apple\n"
     assert (case / "expected.txt").read_text() == "{{ case }}/banana\n"
 
 
-def test_placeholders_in_check_inline(pytester: pytest.Pytester) -> None:
+def test_placeholders_in_check_inline(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """Inline expectations hide dynamic values too."""
     fruits = pytester.path / "fruits.txt"
     fruits.write_text("apple  # where:\n")
-    pytester.makepyfile(
-        """
+    inner_test("""
         from pathlib import Path
 
         HERE = Path(__file__).parent
@@ -137,25 +135,19 @@ def test_placeholders_in_check_inline(pytester: pytest.Pytester) -> None:
                 {"where": lambda line: f"{HERE}/{line.code}"},
                 placeholders={"here": str(HERE)},
             )
-        """
-    )
-    pytester.runpytest("--remaster").assert_outcomes(passed=1, errors=1)
+        """).run("--remaster", passed=1, errors=1)
     assert fruits.read_text() == "apple  # where: {{ here }}/apple\n"
     pytester.runpytest("--no-remaster").assert_outcomes(passed=1)
 
 
-def test_empty_placeholder_value_is_an_error(pytester: pytest.Pytester) -> None:
+def test_empty_placeholder_value_is_an_error(inner_test: InnerTest) -> None:
     """An empty value would match everywhere."""
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         from pathlib import Path
 
         def test_basket(golden_master):
             golden_master.check(
                 "apple", Path(__file__).parent / "e.txt", placeholders={"home": ""}
             )
-        """
-    )
-    result = pytester.runpytest("--remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--remaster", failed=1)
     result.stdout.fnmatch_lines(["*ValueError: placeholders need a value*'home'*"])

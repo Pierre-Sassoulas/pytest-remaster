@@ -4,80 +4,60 @@ from __future__ import annotations
 
 import pytest
 
+from tests.helpers import InnerTest
 
-def test_remaster_option_default(pytester: pytest.Pytester) -> None:
+
+def test_remaster_option_default(inner_test: InnerTest) -> None:
     """The --remaster CLI option defaults to None (falls back to ini)."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_default(pytestconfig):
             assert pytestconfig.getoption("remaster") is None
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_remaster_ini_default(pytester: pytest.Pytester) -> None:
+def test_remaster_ini_default(inner_test: InnerTest) -> None:
     """The remaster-by-default ini option defaults to True."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_ini(pytestconfig):
             assert pytestconfig.getini("remaster-by-default") is True
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_remaster_flag_enables(pytester: pytest.Pytester) -> None:
+def test_remaster_flag_enables(inner_test: InnerTest) -> None:
     """Passing --remaster sets the option to True."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_flag(pytestconfig):
             assert pytestconfig.getoption("remaster") is True
-        """
-    )
-    result = pytester.runpytest("--remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--remaster", passed=1)
 
 
-def test_no_remaster_flag_disables(pytester: pytest.Pytester) -> None:
+def test_no_remaster_flag_disables(inner_test: InnerTest) -> None:
     """Passing --no-remaster sets the option to False."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_flag(pytestconfig):
             assert pytestconfig.getoption("remaster") is False
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_remaster_fixture(pytester: pytest.Pytester) -> None:
+def test_remaster_fixture(inner_test: InnerTest) -> None:
     """The remaster fixture resolves CLI > ini correctly."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_fixture_default(remaster):
             assert remaster is True
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_remaster_fixture_no_remaster(pytester: pytest.Pytester) -> None:
+def test_remaster_fixture_no_remaster(inner_test: InnerTest) -> None:
     """The remaster fixture returns False with --no-remaster."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_fixture_off(remaster):
             assert remaster is False
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", passed=1)
 
 
-def test_remaster_ini_override(pytester: pytest.Pytester) -> None:
+def test_remaster_ini_override(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """Setting remaster-by-default=false in ini changes the default."""
     pytester.makeini(
         """
@@ -85,17 +65,15 @@ def test_remaster_ini_override(pytester: pytest.Pytester) -> None:
         remaster-by-default = false
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         def test_fixture_ini_false(remaster):
             assert remaster is False
-        """
-    )
-    result = pytester.runpytest()
-    result.assert_outcomes(passed=1)
+        """).run(passed=1)
 
 
-def test_remaster_marker_enables(pytester: pytest.Pytester) -> None:
+def test_remaster_marker_enables(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """@pytest.mark.remaster turns remastering on over a strict ini."""
     pytester.makeini(
         """
@@ -103,8 +81,7 @@ def test_remaster_marker_enables(pytester: pytest.Pytester) -> None:
         remaster-by-default = false
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         import pytest
 
         @pytest.mark.remaster
@@ -113,16 +90,12 @@ def test_remaster_marker_enables(pytester: pytest.Pytester) -> None:
 
         def test_unmarked(remaster):
             assert remaster is False
-        """
-    )
-    result = pytester.runpytest("--strict-markers")
-    result.assert_outcomes(passed=2)
+        """).run("--strict-markers", passed=2)
 
 
-def test_remaster_marker_false_pins_strict(pytester: pytest.Pytester) -> None:
+def test_remaster_marker_false_pins_strict(inner_test: InnerTest) -> None:
     """remaster(False) keeps one test strict under remaster-by-default=true."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import pytest
 
         @pytest.mark.remaster(False)
@@ -131,16 +104,12 @@ def test_remaster_marker_false_pins_strict(pytester: pytest.Pytester) -> None:
 
         def test_default(remaster):
             assert remaster is True
-        """
-    )
-    result = pytester.runpytest("--strict-markers")
-    result.assert_outcomes(passed=2)
+        """).run("--strict-markers", passed=2)
 
 
-def test_cli_wins_over_marker(pytester: pytest.Pytester) -> None:
+def test_cli_wins_over_marker(inner_test: InnerTest) -> None:
     """Explicit --remaster overrides remaster(False): deliberate runs always can."""
-    pytester.makepyfile(
-        """
+    inner_test("""
         import pytest
 
         @pytest.mark.remaster(False)
@@ -150,25 +119,20 @@ def test_cli_wins_over_marker(pytester: pytest.Pytester) -> None:
         @pytest.mark.remaster
         def test_marked(remaster):
             assert remaster is True
-        """
-    )
-    result = pytester.runpytest("--remaster", "--strict-markers")
-    result.assert_outcomes(passed=2)
+        """).run("--remaster", "--strict-markers", passed=2)
 
-    pytester.makepyfile(
-        """
+    inner_test("""
         import pytest
 
         @pytest.mark.remaster
         def test_marked(remaster):
             assert remaster is False
-        """
-    )
-    result = pytester.runpytest("--no-remaster", "--strict-markers")
-    result.assert_outcomes(passed=1)
+        """).run("--no-remaster", "--strict-markers", passed=1)
 
 
-def test_remaster_marker_on_class(pytester: pytest.Pytester) -> None:
+def test_remaster_marker_on_class(
+    pytester: pytest.Pytester, inner_test: InnerTest
+) -> None:
     """The marker applies to every test of a marked class."""
     pytester.makeini(
         """
@@ -176,15 +140,11 @@ def test_remaster_marker_on_class(pytester: pytest.Pytester) -> None:
         remaster-by-default = false
         """
     )
-    pytester.makepyfile(
-        """
+    inner_test("""
         import pytest
 
         @pytest.mark.remaster
         class TestSuite:
             def test_inherits(self, remaster):
                 assert remaster is True
-        """
-    )
-    result = pytester.runpytest("--strict-markers")
-    result.assert_outcomes(passed=1)
+        """).run("--strict-markers", passed=1)

@@ -13,6 +13,7 @@ from fractions import Fraction
 import pytest
 
 from pytest_remaster import Tolerance, tolerance_matcher
+from tests.helpers import InnerTest
 
 
 def test_scalar_within_tolerance() -> None:
@@ -184,10 +185,9 @@ def test_all_failures_reported_together() -> None:
     assert "w_bess_kw:" in message
 
 
-def test_integration_with_check(pytester: pytest.Pytester) -> None:
+def test_integration_with_check(inner_test: InnerTest) -> None:
     """tolerance_matcher plugs into check() via deserializer + matcher."""
-    pytester.makepyfile(
-        """
+    result = inner_test("""
         import json
         from pytest_remaster import tolerance_matcher
 
@@ -210,10 +210,7 @@ def test_integration_with_check(pytester: pytest.Pytester) -> None:
                 deserializer=json.loads,
                 matcher=MATCHER,
             )
-        """
-    )
-    result = pytester.runpytest("--no-remaster")
-    result.assert_outcomes(failed=1)
+        """).run("--no-remaster", failed=1)
     result.stdout.fnmatch_lines([
         "*Mismatch at *nominal.metrics.json:*",
         "*hz: golden=50 actual=51*tol=0.001*",

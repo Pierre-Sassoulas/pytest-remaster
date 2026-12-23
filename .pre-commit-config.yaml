@@ -29,6 +29,8 @@ repos:
         language: system
         args: ["-sn", "-rn", "--enable-all-extensions"]
         types: [python]
+        # duplicate-code compares the files of one run: no parallel batches.
+        require_serial: true
         # Code analysed by the demo, wrong on purpose in places.
         exclude: "tests/demo_astroid/cases/"
   - repo: https://github.com/pre-commit/mirrors-mypy

@@ -76,11 +76,15 @@ def golden_case_test(
                 case,
                 runner=lambda c: results[c.input.name],
                 extractors=extractors,
+                # Forwarding the comparison arguments is one statement, not a
+                # copy: https://github.com/pylint-dev/pylint/issues/7920
+                # pylint: disable=duplicate-code
                 serializer=serializer,
                 normalizer=normalizer,
                 deserializer=deserializer,
                 matcher=matcher,
                 roundtrip=roundtrip,
+                # pylint: enable=duplicate-code
             )
 
     return test_golden_case
