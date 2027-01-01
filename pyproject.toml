@@ -24,7 +24,7 @@ classifiers = [
 dynamic = [ "version" ]
 dependencies = [ "pytest>=7" ]
 optional-dependencies.dev = [
-  "import-linter==2.15",
+  "import-linter==2.18",
   "mypy",
   "pandas",
   "pandas-stubs",
